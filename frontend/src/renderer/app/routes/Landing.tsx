@@ -2,7 +2,8 @@
  * Landing Page - Welcome to MINUTE
  */
 import React, { useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { studyPath } from '../../lib/api/youtubeStudy';
 import {
   Calendar,
   MessageSquare,
@@ -23,6 +24,7 @@ import ContactEmailForm from '../../components/ui/contact-email-form';
 import { useLanguage } from '../../contexts/LanguageContext';
 
 export const Landing: React.FC = () => {
+  const navigate = useNavigate();
   const { language, setLanguage } = useLanguage();
   const isVi = language === 'vi';
   const lt = (vi: string, en: string) => (isVi ? vi : en);
@@ -129,12 +131,16 @@ export const Landing: React.FC = () => {
               )}
             </p>
             <div className="hero-actions">
-              <Link to="/about" className="btn btn-outline btn-lg hero-cta hero-cta--ghost">
-                {lt('Tìm hiểu thêm', 'Learn more')}
-                <ArrowRight size={18} />
-              </Link>
+              <form className="hero-youtube" onSubmit={event => {
+                event.preventDefault();
+                const url = String(new FormData(event.currentTarget).get('video') || '').trim();
+                if (url) navigate(studyPath(url) + '&open=1');
+              }}>
+                <input name="video" required aria-label={lt('Liên kết YouTube', 'YouTube link')} placeholder={lt('Dán link video YouTube…', 'Paste a YouTube link…')} />
+                <button type="submit" className="btn btn-primary">{lt('Học video này', 'Study this video')}</button>
+              </form>
               <Link to="/app/meetings" className="btn btn-primary btn-lg hero-cta hero-cta--primary hero-login">
-                {lt('Bắt đầu', 'Get started')}
+                {lt('Vào Workspace', 'Open workspace')}
                 <ArrowRight size={18} />
               </Link>
             </div>

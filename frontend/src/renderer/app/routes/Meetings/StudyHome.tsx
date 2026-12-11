@@ -13,6 +13,7 @@ export default function StudyHome() {
   const [params] = useSearchParams()
   const initialUrl = params.get('url') || ''
   const initialProject = params.get('project') || ''
+  const openOnArrival = params.get('open') === '1'
   const [url, setUrl] = useState(initialUrl)
   const [project, setProject] = useState(initialProject)
   const [projects, setProjects] = useState<Project[]>([])
@@ -33,9 +34,9 @@ export default function StudyHome() {
     setBusy(false)
     let isPlaylist = false
     try { isPlaylist = new URL(initialUrl).pathname === '/playlist' } catch { /* Empty import form */ }
-    if (isPlaylist) void open(initialUrl, 1, initialProject)
+    if (initialUrl && (isPlaylist || openOnArrival)) void open(initialUrl, 1, initialProject)
     return () => { generation.current++ }
-  }, [initialUrl, initialProject])
+  }, [initialUrl, initialProject, openOnArrival])
 
   async function open(link: string, page = 1, folder = project) {
     const request = ++generation.current

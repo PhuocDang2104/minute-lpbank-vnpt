@@ -17715,3 +17715,5 @@ a {
     white-space: nowrap;
   }
 }
+.hero-youtube { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
+.hero-youtube input { flex: 1 1 180px; min-width: 0; padding: 12px 14px; border: 1px solid #aca8b4; border-radius: 8px; background: #fff; color: #211d30; font: inherit; }
