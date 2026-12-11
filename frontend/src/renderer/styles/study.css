@@ -96,6 +96,23 @@
 .study-cue { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #f0edf4; }
 .study-cue p, .study-message p { font-size: .9rem; line-height: 1.65; overflow-wrap: anywhere; }
 .study-cue.is-current { background: var(--study-wash); }
+.study-native { height: 100%; width: 100%; display: block; }
+.study-subtitle { padding: 12px 16px; margin-top: 6px; background: #221e2e; color: white; border-radius: 8px; display: flex; gap: 12px; line-height: 1.55; }
+.study-subtitle small { color: #d8c8fd; font-variant-numeric: tabular-nums; }
+.study-language, .study-question-context { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: .8rem; }
+.study-language { margin-top: 8px; }
+.study-language select { border: 1px solid var(--study-line); background: white; border-radius: 6px; padding: 5px; }
+.study-language label { display: inline-flex; align-items: center; gap: 5px; }
+.study-language input { height: auto; }
+.study-question-context { padding: 7px 12px 0; }
+.study-question-context img { height: 28px; vertical-align: middle; }
+.study-file, .study-select-cue, .study-cue summary { cursor: pointer; color: var(--study-purple); }
+.study-file { display: inline-block; position: relative; text-decoration: underline; }
+.study-file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.study-file:focus-within { outline: 2px solid var(--study-purple); }
+.study-watch-note .study-file { margin: 6px 0 0 8px; }
+.study-select-cue { border: 0; padding: 2px 0; background: transparent; font-size: .78rem; }
+.study-cue details { font-size: .8rem; color: var(--study-dim); padding: 3px 0; }
 .study-page .study-stamp { display: inline-flex; align-items: center; justify-content: center; font: 600 .77rem/1.5 Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; border: 0; border-radius: 5px; background: var(--study-wash); color: var(--study-purple); padding: 3px 6px; white-space: nowrap; }
 .study-stamp:hover { text-decoration: underline; }
 .study-status, .study-error, .study-muted { margin: 0; padding: 11px 14px; font-size: .85rem; line-height: 1.5; }

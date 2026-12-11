@@ -11,6 +11,7 @@ from youtube_transcript_api import YouTubeTranscriptApiException
 from app.db.session import engine
 from app.schemas.transcript import TranscriptChunkCreate
 from app.services import youtube_service as youtube
+from app.services import study_ai, study_media
 from app.services.transcript_service import create_batch_transcript_chunks
 
 logger = logging.getLogger(__name__)
@@ -45,7 +46,15 @@ def _process(db, job):
             db.execute(text("UPDATE meeting SET title=:title WHERE id=:id AND title=:placeholder"),
                        {"id": job["meeting_id"], "title": meta["title"], "placeholder": f"YouTube · {video}"})
         db.commit()
-    if not job["processed_seconds"]:
+    if not job.get("media_id"):
+        recording = youtube.fetch_recording(video)
+        if recording:
+            media_id, duration = recording
+            db.execute(text("UPDATE youtube_lesson SET media_id=:media, duration_seconds=:duration WHERE meeting_id=:id"),
+                       {"id": job["meeting_id"], "media": media_id, "duration": round(duration)})
+            db.commit()
+            job["media_id"] = media_id
+    if not job["processed_seconds"] and not job.get("media_id"):
         try:
             cues, language, source = youtube.captions(video)
         except (YouTubeTranscriptApiException, requests.RequestException):
@@ -53,14 +62,17 @@ def _process(db, job):
         if cues:
             _save(db, job, cues, language, source, max(c.end for c in cues), ready=True)
             return
-    db.execute(text("UPDATE youtube_lesson SET source='whisper' WHERE meeting_id=:id"), {"id": job["meeting_id"]})
+    source = "openai_asr" if study_ai.enabled() else "whisper"
+    db.execute(text("UPDATE youtube_lesson SET source=:source WHERE meeting_id=:id"),
+               {"id": job["meeting_id"], "source": source})
     db.commit()
     language = job["language"]
-    for cues, language, seconds in youtube.audio_batches(video, job["processed_seconds"], language):
-        _save(db, job, cues, language, "whisper", seconds)
+    recording = study_media.path(job["media_id"]) if job.get("media_id") else None
+    for cues, language, seconds in youtube.audio_batches(video, job["processed_seconds"], language, recording):
+        _save(db, job, cues, language, source, seconds)
     if not job["segment_count"]:
         raise youtube.MediaError("no_speech")
-    _save(db, job, [], language, "whisper", job["processed_seconds"], ready=True)
+    _save(db, job, [], language, source, job["processed_seconds"], ready=True)
 
 
 def process_next():

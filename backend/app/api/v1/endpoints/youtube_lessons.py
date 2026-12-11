@@ -1,8 +1,11 @@
+import hmac
+import time
 from datetime import date
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -11,6 +14,7 @@ from app.core.security import get_current_user_id
 from app.db.session import get_db
 from app.schemas.meeting import MeetingCreate
 from app.services import lesson_chat, meeting_service, transcript_service, youtube_service
+from app.services import study_media, study_translation
 from app.workers.youtube_worker import wake
 
 router = APIRouter()
@@ -26,11 +30,18 @@ class Question(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     language: Literal["vi", "en"] = "vi"
     request_id: UUID | None = None
+    seconds: float | None = Field(default=None, ge=0, le=86400, allow_inf_nan=False)
+    frame: str | None = Field(default=None, max_length=900000, pattern=r"^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$")
+
+
+class TranslationWindow(BaseModel):
+    start: int = Field(ge=0, le=1000000)
+    language: Literal["vi", "en"] = "vi"
 
 
 def _lesson(db, meeting_id, user):
     row = db.execute(text("""
-        SELECT y.*, m.title, m.project_id, p.name AS project_name
+        SELECT y.*, m.title, m.project_id, m.organizer_id, p.name AS project_name
         FROM youtube_lesson y JOIN meeting m ON m.id=y.meeting_id LEFT JOIN project p ON p.id=m.project_id
         WHERE y.meeting_id=:id AND (
           m.organizer_id=:user OR p.owner_id=:user OR EXISTS (
@@ -90,7 +101,87 @@ def import_link(payload: ImportRequest, user: str = Depends(get_current_user_id)
 
 @router.get("/{meeting_id}")
 def get_lesson(meeting_id: UUID, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    return _lesson(db, meeting_id, user)
+    row = _lesson(db, meeting_id, user)
+    row["can_attach"] = str(row.pop("organizer_id")) == str(user) and not row["media_id"]
+    row["playback_query"] = study_media.playback_params(meeting_id, row["media_id"], user) if row["media_id"] else None
+    return row
+
+
+@router.post("/{meeting_id}/recording")
+def attach_recording(meeting_id: UUID, file: UploadFile, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    row = _lesson(db, meeting_id, user)
+    if str(row["organizer_id"]) != str(user):
+        raise HTTPException(403, "project_access")
+    if row["media_id"]:
+        raise HTTPException(409, "recording_exists")
+    if (file.size or 0) > study_media.MAX_BYTES:
+        raise HTTPException(413, "recording_too_large")
+    db.commit()
+    media_id = uuid4()
+    path = study_media.path(media_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stored = False
+    try:
+        size = 0
+        with path.open("xb") as dest:
+            while data := file.file.read(1024 * 1024):
+                size += len(data)
+                if size > study_media.MAX_BYTES:
+                    raise HTTPException(413, "recording_too_large")
+                dest.write(data)
+        seconds = study_media.duration(path)
+        if row["duration_seconds"] and abs(row["duration_seconds"] - seconds) > 3:
+            raise HTTPException(422, "recording_duration_mismatch")
+        params = {"id": meeting_id, "media": media_id, "duration": round(seconds), "lock": f"minute:youtube:{meeting_id}"}
+        if not db.execute(text("SELECT pg_try_advisory_xact_lock(hashtextextended(:lock,0))"), params).scalar():
+            raise HTTPException(409, "recording_busy")
+        changed = db.execute(text("""
+            UPDATE youtube_lesson SET media_id=:media, duration_seconds=COALESCE(duration_seconds,:duration),
+                status=CASE WHEN status='failed' THEN 'queued' ELSE status END, error_code=NULL
+            WHERE meeting_id=:id AND media_id IS NULL
+        """), params).rowcount
+        if not changed:
+            raise HTTPException(409, "recording_exists")
+        db.commit()
+        stored = True
+        wake.set()
+    finally:
+        if not stored:
+            path.unlink(missing_ok=True)
+    return get_lesson(meeting_id, user, db)
+
+
+@router.get("/{meeting_id}/recording")
+def playback(meeting_id: UUID, user: UUID, expires: int, request: Request,
+             sig: str = Query(pattern=r"^[0-9a-f]{64}$"), db: Session = Depends(get_db)):
+    if expires < time.time():
+        raise HTTPException(403)
+    row = _lesson(db, meeting_id, str(user))
+    media_id = row["media_id"]
+    if not media_id or not hmac.compare_digest(study_media.ticket(meeting_id, media_id, user, expires), sig):
+        raise HTTPException(403)
+    path = study_media.path(media_id)
+    if not path.is_file():
+        raise HTTPException(404)
+    db.commit()
+    size = path.stat().st_size
+    value = request.headers.get("range")
+    start, end = study_media.byte_range(value, size)
+    headers = {"Accept-Ranges": "bytes", "Content-Length": str(end - start + 1), "Cache-Control": "private, no-store"}
+    if value:
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    return StreamingResponse(study_media.blocks(path, start, end), status_code=206 if value else 200,
+                             media_type="video/mp4", headers=headers)
+
+
+@router.post("/{meeting_id}/translations")
+def translate(meeting_id: UUID, payload: TranslationWindow, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    _lesson(db, meeting_id, user)
+    try:
+        start = payload.start - payload.start % study_translation.WINDOW
+        return study_translation.window(db, meeting_id, start, payload.language)
+    except study_media.MediaError as exc:
+        raise HTTPException(503, exc.code) from exc
 
 
 @router.post("/{meeting_id}/retry")
@@ -119,7 +210,11 @@ def get_chat(meeting_id: UUID, user: str = Depends(get_current_user_id), db: Ses
 
 @router.post("/{meeting_id}/chat")
 def ask(meeting_id: UUID, payload: Question, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    _lesson(db, meeting_id, user)
+    lesson = _lesson(db, meeting_id, user)
     if not payload.question.strip():
         raise HTTPException(422, "empty_question")
-    return lesson_chat.answer(db, meeting_id, user, payload.question.strip(), payload.language, payload.request_id)
+    try:
+        return lesson_chat.answer(db, meeting_id, user, payload.question.strip(), payload.language, payload.request_id,
+                                  seconds=payload.seconds, frame=payload.frame, media_id=lesson["media_id"])
+    except study_media.MediaError as exc:
+        raise HTTPException(503, exc.code) from exc

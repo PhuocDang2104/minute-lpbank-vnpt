@@ -15,3 +15,4 @@
 \i /minute-init/12_align_existing_schema_to_02.sql
 \i /minute-init/13_meeting_recording.sql
 \i /minute-init/14_youtube_lessons.sql
+\i /minute-init/15_study_playback.sql

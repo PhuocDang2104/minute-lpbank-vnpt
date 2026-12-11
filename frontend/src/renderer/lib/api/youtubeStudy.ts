@@ -1,4 +1,5 @@
 import api, { ApiError } from '../apiClient'
+import { API_URL } from '../../config/env'
 
 export interface Lesson {
   meeting_id: string
@@ -9,17 +10,19 @@ export interface Lesson {
   project_id: string | null
   project_name: string | null
   embeddable: boolean | null
+  playback_query?: string | null
+  can_attach?: boolean
   duration_seconds: number | null
   status: 'queued' | 'processing' | 'failed' | 'ready'
   processed_seconds: number
   segment_count: number
-  source: 'captions' | 'automatic' | 'whisper' | null
+  source: 'captions' | 'automatic' | 'whisper' | 'openai_asr' | null
   language: string | null
   error_code: string | null
 }
 
 export interface Segment { index: number; start: number; end: number; text: string }
-export interface Turn { id: string; role: 'assistant' | 'user'; content: string; citations: { index: number; seconds: number }[] }
+export interface Turn { id: string; role: 'assistant' | 'user'; content: string; citations: { index: number; seconds: number; kind?: string }[] }
 export interface Playlist {
   kind: 'playlist'
   playlist_id: string
@@ -36,8 +39,16 @@ export const studyApi = {
   get: (id: string) => api.get<Lesson>(root + '/' + id),
   transcript: (id: string, after = -1) => api.get<Segment[]>(root + '/' + id + '/transcript', { after }),
   history: (id: string) => api.get<Turn[]>(root + '/' + id + '/chat'),
-  ask: (id: string, question: string, language: string, requestId: string) =>
-    api.post<{ messages: Turn[] }>(root + '/' + id + '/chat', { question, language, request_id: requestId }),
+  ask: (id: string, question: string, language: string, requestId: string, seconds: number | null, frame?: string) =>
+    api.post<{ messages: Turn[] }>(root + '/' + id + '/chat', { question, language, request_id: requestId, seconds, frame }),
+  translations: (id: string, start: number, language: string) =>
+    api.post<{ index: number; translation: string }[]>(root + '/' + id + '/translations', { start, language }),
+  playback: (id: string, query: string) => API_URL + '/api/v1' + root + '/' + id + '/recording?' + query,
+  attach: (id: string, file: File) => {
+    const data = new FormData()
+    data.append('file', file)
+    return api.post<Lesson>(root + '/' + id + '/recording', data)
+  },
   retry: (id: string) => api.post<Lesson>(root + '/' + id + '/retry'),
 }
 
@@ -59,6 +70,13 @@ type Localize = (vi: string, en: string) => string
 export function studyError(error: unknown, lt: Localize) {
   const code = error instanceof ApiError ? (error.data as { detail?: string })?.detail : error
   switch (code) {
+    case 'openai_unconfigured': case 'openai_unavailable': case 'translation_unavailable':
+      return lt('OpenAI chưa xử lý được đoạn này. Vui lòng thử lại.', 'OpenAI could not process this passage. Please try again.')
+    case 'recording_too_large': return lt('Chọn tệp tối đa 512 MiB.', 'Choose a file up to 512 MiB.')
+    case 'invalid_recording': return lt('Chọn video MP4 H.264 có âm thanh.', 'Choose an H.264 MP4 with audio.')
+    case 'recording_duration_mismatch': return lt('Thời lượng tệp khác video YouTube. Hãy chọn bản gốc cùng phiên bản.', 'The duration differs from the YouTube video. Choose the matching original.')
+    case 'recording_busy': return lt('Cloud đang xử lý bài này. Thử gắn bản gốc sau khi xử lý xong.', 'Try attaching the original after processing finishes.')
+    case 'recording_exists': return lt('Bài này đã có bản gốc. Tải lại để xem.', 'This lesson already has a recording. Reload to watch.')
     case 'invalid_youtube_link': return lt('Hãy dán liên kết đến một video hoặc playlist YouTube.', 'Enter a YouTube video or playlist link.')
     case 'project_access': return lt('Bạn chưa có quyền thêm bài học vào dự án này.', 'You do not have access to add lessons to this project.')
     case 'video_unavailable': case 'youtube_unavailable': case 'audio_unavailable':

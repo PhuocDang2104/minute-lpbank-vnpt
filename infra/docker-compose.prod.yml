@@ -56,6 +56,11 @@ services:
       ENV: production
       DATABASE_URL: postgresql+psycopg2://minute:${POSTGRES_PASSWORD}@postgres:5432/minute
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      STUDY_CHAT_MODEL: ${STUDY_CHAT_MODEL:-gpt-4o-mini}
+      STUDY_ASR_MODEL: ${STUDY_ASR_MODEL:-gpt-4o-mini-transcribe}
+      STUDY_ORIGINAL_URLS: ${STUDY_ORIGINAL_URLS:-}
+      STUDY_APPROVED_YOUTUBE_IDS: ${STUDY_APPROVED_YOUTUBE_IDS:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash-lite}
       GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-2.5-flash-lite}
@@ -86,6 +91,7 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - uploads:/app/uploaded_files
+      - lesson_media:/app/lesson_media
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     networks:
       - minute_internal
@@ -93,6 +99,7 @@ services:
 volumes:
   postgres_data:
   uploads:
+  lesson_media:
 
 networks:
   minute_internal:

@@ -3,6 +3,7 @@ import asyncio
 import html
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import tempfile
 import wave
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 from urllib.parse import parse_qs, urlsplit
 
 import requests
@@ -19,17 +21,14 @@ from youtube_transcript_api._errors import (
 )
 
 from app.services.asr_service import transcribe_audio_file
+from app.services import study_ai
+from app.services import study_media
+from app.services.study_media import MediaError
 from app.services.video_inference_service import _extract_whisper_segments
 
 VIDEO_ID = re.compile(r"^[\w-]{11}$", re.ASCII)
 LIST_ID = re.compile(r"^[\w-]{2,100}$", re.ASCII)
 PAGE_SIZE = 50
-
-
-class MediaError(Exception):
-    def __init__(self, code):
-        self.code = code
-        super().__init__(code)
 
 
 @dataclass
@@ -165,18 +164,21 @@ def captions(video):
     return [], None, None
 
 
-def audio_batches(video, resume_seconds, language):
+def audio_batches(video, resume_seconds, language, media_path=None):
     """Download public audio once and yield time-aligned batches from the cloud ASR service."""
-    rate, seconds = 16000, 45
+    use_gpt = study_ai.enabled()
+    rate, seconds = 16000, 10 if use_gpt else 45
     with tempfile.TemporaryDirectory(prefix="minute-lesson-") as directory:
         folder = Path(directory)
-        _yt_dlp(["--no-playlist", "-f", "bestaudio/best", "--max-filesize", "512M",
-                 "--match-filter", "!is_live", "-o", str(folder / "source.%(ext)s")], watch_url(video), 420)
-        source = next((p for p in folder.glob("source.*") if p.suffix not in (".part", ".ytdl")), None)
+        source = media_path
+        if source is None:
+            _yt_dlp(["--no-playlist", "-f", "bestaudio/best", "--max-filesize", "512M",
+                     "--match-filter", "!is_live", "-o", str(folder / "source.%(ext)s")], watch_url(video), 420)
+            source = next((p for p in folder.glob("source.*") if p.suffix not in (".part", ".ytdl")), None)
         if not source:
             raise MediaError("audio_unavailable")
         path = folder / "chunk.wav"
-        command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-ss", str(resume_seconds), "-i", str(source),
+        command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-ss", str(resume_seconds), "-i", str(source),
                    "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "pipe:1"]
         offset = resume_seconds
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as decoder:
@@ -186,6 +188,13 @@ def audio_batches(video, resume_seconds, language):
                     with wave.open(str(path), "wb") as wav:
                         wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
                         wav.writeframes(pcm)
+                    if use_gpt:
+                        # Timestamp each decoded audio window, including across queue restarts.
+                        import audioop
+                        speech = study_ai.transcribe(path) if audioop.rms(pcm, 2) > 16 else ""
+                        offset += length
+                        yield [Cue(offset - length, offset, speech)] if speech else [], language or "und", offset
+                        continue
                     payload = asyncio.run(transcribe_audio_file(path, language=language or "auto"))
                     detected = (payload.get("result") or {}).get("language")
                     if detected and detected != "auto":
@@ -201,3 +210,38 @@ def audio_batches(video, resume_seconds, language):
             finally:
                 if decoder.poll() is None:
                     decoder.kill()
+
+
+def fetch_recording(video):
+    """Ingest a publisher's original or a YouTube asset approved for cloud storage."""
+    originals = json.loads(os.getenv("STUDY_ORIGINAL_URLS") or "{}")
+    origin = originals.get(video)
+    approved = video in os.getenv("STUDY_APPROVED_YOUTUBE_IDS", "").split(",")
+    if not origin and not approved:
+        return None
+    media_id = uuid4()
+    final = study_media.path(media_id)
+    final.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=final.parent) as folder:
+        recording = Path(folder) / "recording.mp4"
+        if origin:
+            if urlsplit(origin).scheme != "https":
+                raise MediaError("invalid_recording")
+            with TimedSession() as session, session.get(origin, stream=True) as response:
+                response.raise_for_status()
+                size = 0
+                with recording.open("wb") as dest:
+                    for block in response.iter_content(256 * 1024):
+                        size += len(block)
+                        if size > study_media.MAX_BYTES:
+                            raise MediaError("recording_too_large")
+                        dest.write(block)
+        else:
+            _yt_dlp(["--no-playlist", "--match-filter", "!is_live", "--max-filesize", "512M",
+                     "-f", "b[ext=mp4][vcodec^=avc1]/bv[ext=mp4][vcodec^=avc1][height<=720]+ba[ext=m4a]",
+                     "--merge-output-format", "mp4", "-o", str(recording)], watch_url(video), 600)
+        if not recording.is_file() or recording.stat().st_size > study_media.MAX_BYTES:
+            raise MediaError("invalid_recording")
+        duration = study_media.duration(recording)
+        recording.replace(final)
+    return media_id, duration
