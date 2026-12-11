@@ -21,7 +21,7 @@ export function CoursePlanner({ project, playlist, insideFolder=false }: {projec
   useEffect(() => {
     mounted.current = true
     let active = true
-    const history = insideFolder && project ? studyApi.plans(project, playlist) : Promise.resolve([])
+    const history = project ? studyApi.plans(project, playlist) : Promise.resolve([])
     history.then(rows => {
       if (!active) return
       setPlans(rows)
@@ -84,7 +84,8 @@ export function CoursePlanner({ project, playlist, insideFolder=false }: {projec
         </div>)}
       </> : <><BookOpen size={24}/><h3>{lt('Bạn muốn học khóa nào?', 'Which course would you like to study?')}</h3>
         <p>{lt('Nhập tên khóa hoặc link playlist, thời gian học và mục tiêu. Bạn có thể yêu cầu chỉnh lại từng buổi sau khi nhận giáo án.', 'Enter a course or playlist, schedule and learning goal. You can refine the plan after it is generated.')}</p>
-        <button type="button" className="planner-example" onClick={() => setDraft(example)}>{lt('Thử Stanford CS231n · Xuân 2017','Try Stanford CS231n · Spring 2017')}</button></>}
+        {insideFolder ? <button type="button" className="planner-example" onClick={() => setDraft(lt('Soạn giáo án cho khóa này trong 2 tuần, mỗi tuần 2 buổi, mỗi buổi 45 phút.','Plan this course over 2 weeks with two 45-minute sessions each week.'))}>{lt('Soạn giáo án 2 tuần cho khóa này','Plan two weeks for this course')}</button> :
+          <button type="button" className="planner-example" onClick={() => setDraft(example)}>{lt('Thử Stanford CS231n · Xuân 2017','Try Stanford CS231n · Spring 2017')}</button>}</>}
     </div>
     {error != null && <p className="planner-feedback" role="alert">{studyError(error,lt)}</p>}
     {pending && <div className="planner-feedback" role="status"><Loader2 size={14} className="study-spin"/> {lt('Đang đọc nguồn và soạn các buổi học…','Checking sources and planning sessions…')}</div>}

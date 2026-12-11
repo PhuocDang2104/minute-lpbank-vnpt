@@ -12,7 +12,7 @@ from sqlalchemy import text
 from app.llm.gemini_client import LLMConfig, call_llm_sync, _parse_json_object_relaxed
 from app.services.transcript_service import list_transcript_chunks
 from app.services.user_service import get_user_llm_override
-from app.services import study_ai, study_media
+from app.services import study_ai, study_media, youtube_service
 
 
 def _thread(meeting_id, user_id, session_id=None):
@@ -90,20 +90,21 @@ def answer(db, meeting_id, user_id, question, language, request_id=None, *, seco
             return {"messages": saved}
     chunks = list_transcript_chunks(db, str(meeting_id), limit=50000).chunks
     visual = needs_frame(question)
-    if visual and not frame and not media_id:
-        raise HTTPException(409, "frame_required")
-    if not chunks and not frame and not (media_id and seconds is not None):
-        raise HTTPException(409, "transcript_pending")
     previous = history(db, meeting_id, user_id, limit=6, session_id=session_id)
     override = None if study_ai.enabled() else get_user_llm_override(db, str(user_id), allow_demo_fallback=False)
     config = LLMConfig(**override) if override else None
     # Release the pooled DB connection during network inference.
     db.commit()
-    if not frame and media_id and seconds is not None and study_ai.enabled():
-        frame = study_media.frame_at(media_id, seconds)
-    evidence = _evidence(chunks, question, previous, config, seconds)
+    if not frame and seconds is not None and study_ai.enabled():
+        if media_id:
+            frame = study_media.frame_at(media_id, seconds)
+        if not frame and context and context.get("video_id"):
+            frame = youtube_service.public_frame_at(context["video_id"], seconds)
     if visual and not frame:
         raise HTTPException(409, "frame_required")
+    if not chunks and not frame:
+        raise HTTPException(409, "transcript_pending")
+    evidence = [] if frame and visual and seconds is None else _evidence(chunks, question, previous, config, seconds)
     if frame and not study_ai.enabled():
         raise HTTPException(503, "openai_unconfigured")
     if not frame and not evidence and seconds is not None and context and context["transcript_status"] in ("queued","processing"):
@@ -121,7 +122,10 @@ def answer(db, meeting_id, user_id, question, language, request_id=None, *, seco
         "Ground facts in the transcript and the supplied frame. For questions about this moment or slide, "
         "focus on near_playhead and the actual frame. Never claim to see a frame when absent. Set used_frame true "
         "only when visual evidence supports the answer. For a slide, explain the actual labels, axes, trends and their meaning, "
-        "reading visible values where legible. A supplied frame alone is sufficient even when ASR has not reached this point. "
+        "reading visible values where legible. Distinguish bar heights from annotation boxes such as layer counts. "
+        "Report the axis metric, unit and whether higher is better only if the slide or the supplied speech establishes them. "
+        "If the metric is unlabeled, give the observed values and say which label is missing. Never assume a number is accuracy. "
+        "Cite only passages that support an actual claim in your answer. A frame alone is sufficient even when ASR has not reached this point. "
         "Reply in the language of the learner's question; if ambiguous, use "
         + ("Vietnamese" if language == "vi" else "English") +
         ". Return JSON with four fields: answerable (boolean), answer (string), used_frame (boolean), and segments "

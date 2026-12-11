@@ -161,7 +161,7 @@ const Meetings = () => {
       meeting.title?.toLowerCase().includes(normalizedSearch)
       || meeting.description?.toLowerCase().includes(normalizedSearch)
       || getSessionTypeLabel(meeting).toLowerCase().includes(normalizedSearch)
-      || (meeting.project_id ? (projectNameById.get(meeting.project_id) || '').toLowerCase().includes(normalizedSearch) : false)
+      || (meeting.project_name || (meeting.project_id && projectNameById.get(meeting.project_id)) || '').toLowerCase().includes(normalizedSearch)
     ))
   }, [meetings, normalizedSearch, projectNameById])
 
@@ -417,7 +417,7 @@ const Meetings = () => {
                       <DriveSuggestedRow
                         key={meeting.id}
                         meeting={meeting}
-                        projectName={meeting.project_id ? projectNameById.get(meeting.project_id) : undefined}
+                        projectName={meeting.project_name || (meeting.project_id ? projectNameById.get(meeting.project_id) : undefined)}
                         isMenuOpen={openMenu?.type === 'session' && openMenu.id === meeting.id}
                         onToggleMenu={() => toggleMenu('session', meeting.id)}
                         onCloseMenu={closeMenu}

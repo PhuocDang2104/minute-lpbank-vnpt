@@ -25,6 +25,16 @@ def test_playlist_context():
     assert yt.parse_link("youtube.com/watch?v=2fq9wYslV0A&list=PLabc") == ("2fq9wYslV0A", "PLabc")
 
 
+def test_cloud_frame_uses_requested_second_and_public_stream(monkeypatch):
+    monkeypatch.setattr(yt, "_yt_dlp", lambda *args: "https://r1.googlevideo.com/videoplayback")
+    monkeypatch.setattr(yt.study_media, "read_frame", lambda url,seconds,protocols: (url,seconds,protocols))
+    yt._public_video_stream.cache_clear()
+    assert yt.public_frame_at("DAOcjicFr1Y",928) == ("https://r1.googlevideo.com/videoplayback",928,"https,tls,tcp")
+    yt._public_video_stream.cache_clear()
+    monkeypatch.setattr(yt, "_yt_dlp", lambda *args: "https://example.org/video")
+    assert yt.public_frame_at("DAOcjicFr1Y",928) is None
+
+
 def test_paragraphs_preserve_words_and_gaps():
     cues = yt.paragraphs([yt.Cue(1, 3, "A &amp; B"), yt.Cue(3, 5, "go together."),
                           yt.Cue(10, 11, "\nSecond paragraph.")])

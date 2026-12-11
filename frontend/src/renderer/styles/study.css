@@ -166,3 +166,5 @@
   .study-lesson-row small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .study-spin { animation: none; } }
+.study-manual-time { display: inline-flex; align-items: center; gap: 6px; }
+.study-manual-time input { width: 5.5rem; padding: 3px 7px; border: 1px solid var(--border-subtle,#c6bfce); border-radius: 5px; color: inherit; background: transparent; }

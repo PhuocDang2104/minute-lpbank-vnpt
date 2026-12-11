@@ -177,7 +177,7 @@ def list_meetings(
             meeting_type, phase,
             project_id::text, department_id::text,
             location, teams_link, recording_url,
-            created_at
+            created_at, (SELECT p.name FROM project p WHERE p.id=meeting.project_id) AS project_name
         FROM meeting
         WHERE 1=1
     """
@@ -242,6 +242,7 @@ def list_meetings(
             teams_link=row[12],
             recording_url=row[13],
             created_at=row[14],
+            project_name=row[15],
         ))
     
     return meetings, total

@@ -45,9 +45,13 @@ def duration(recording):
 
 
 def frame_at(media_id, seconds):
-    command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-f", "mov",
-               "-ss", str(seconds), "-i", str(path(media_id)), "-frames:v", "1", "-vf",
-               "scale='min(1024,iw)':-2", "-f", "image2pipe", "-c:v", "mjpeg", "-threads", "1", "pipe:1"]
+    return read_frame(str(path(media_id)), seconds, "file,pipe")
+
+
+def read_frame(source, seconds, protocols):
+    command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", protocols, "-f", "mov",
+               "-ss", str(seconds), "-i", source, "-frames:v", "1", "-vf",
+               "scale='min(1440,iw)':-2", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "3", "-threads", "1", "pipe:1"]
     try:
         jpeg = subprocess.check_output(command, stderr=subprocess.DEVNULL, timeout=12)
         if jpeg and len(jpeg) <= 1000000:

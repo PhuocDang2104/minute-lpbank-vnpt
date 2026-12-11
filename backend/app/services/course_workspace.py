@@ -44,10 +44,14 @@ def sync_sessions(db, user, project, result):
     old = list(db.execute(text("""SELECT meeting_id,ordinal,video_id,active FROM study_plan_session
         WHERE project_id=:p AND user_id=:u ORDER BY active DESC,ordinal,meeting_id"""),p).mappings())
     db.execute(text("UPDATE study_plan_session SET active=false WHERE project_id=:p AND user_id=:u"),p)
+    retained = {s["session_id"] for s in result["sessions"] if s.get("session_id")}
     for n, session in enumerate(result["sessions"], 1):
-        match = next((r for r in old if r["ordinal"] == n and r["active"]), None)
+        match = next((r for r in old if str(r["meeting_id"]) == session.get("session_id")), None)
         if not match:
-            match = next((r for r in old if r["video_id"] == session["video_id"] and not r["active"]), None)
+            available = [r for r in old if str(r["meeting_id"]) not in retained]
+            match = next((r for r in available if r["ordinal"] == n and r["active"]), None)
+            if not match:
+                match = next((r for r in available if r["video_id"] == session["video_id"] and not r["active"]), None)
         mid = match["meeting_id"] if match else uuid4()
         if match:
             old.remove(match)

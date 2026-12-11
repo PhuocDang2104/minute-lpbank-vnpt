@@ -96,7 +96,7 @@ export function studyError(error: unknown, lt: Localize) {
   switch (code) {
     case 'player_not_ready': return lt('Trình phát đang mở video. Khi thấy hình, hãy gửi lại câu hỏi.', 'The video is loading. Send your question when the picture appears.')
     case 'plan_changed': return lt('Giáo án đã được cập nhật. Hãy xem bản mới trước khi gửi lại yêu cầu.', 'The plan has changed. Review the latest version before retrying.')
-    case 'frame_required': return lt('Để đọc slide, hãy chia sẻ chính tab Minute hoặc đính kèm ảnh rồi gửi lại.', 'To read this slide, share this Minute tab or attach an image and send again.')
+    case 'frame_required': return lt('Minute chưa lấy được hình ở mốc này. Chọn một mốc, chia sẻ tab đang phát hoặc đính kèm ảnh slide rồi gửi lại.', 'A frame is unavailable at this time. Select a timestamp, share the playing tab, or attach a slide image and send again.')
     case 'frame_unclear': return lt('Chữ trong khung hình chưa đủ rõ. Dừng video ở slide hoặc đính kèm ảnh rõ hơn.', 'The frame is unclear. Pause on the slide or attach a clearer image.')
     case 'transcript_at_playhead_pending': return lt('ASR chưa tới đoạn đang xem. Bạn có thể hỏi về hình hoặc chờ lời của đoạn này.', 'ASR has not reached this moment. Ask about the frame or wait for this passage.')
     case 'course_scope_mismatch': return lt('Khóa này thuộc một thư mục khác. Mở khóa từ trang Học tập.', 'This course belongs to another folder. Open it from Learning.')

@@ -318,7 +318,7 @@ def ask(meeting_id: UUID, payload: Question, user: str = Depends(get_current_use
     try:
         return lesson_chat.answer(db, meeting_id, user, payload.question.strip(), payload.language, payload.request_id,
                                   seconds=payload.seconds, frame=payload.frame, media_id=lesson["media_id"],
-                                  session_id=payload.session_id, context={"lecture":lesson["title"],"workspace":lesson["project_name"],
+                                  session_id=payload.session_id, context={"video_id":lesson["video_id"],"lecture":lesson["title"],"workspace":lesson["project_name"],
                                   "transcript_processed_seconds":lesson["processed_seconds"],"transcript_status":lesson["status"],
                                   "study_session":slot["details"] if slot else None})
     except study_media.MediaError as exc:

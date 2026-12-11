@@ -147,7 +147,7 @@ const ChatSidebar = () => {
   let studyPlaylist: string | undefined;
   try { studyPlaylist = new URL(query.get('url') || '').searchParams.get('list') || undefined } catch { /* no playlist selected */ }
 
-  const routeContext = useMemo(() => deriveRouteContext(location.pathname), [location.pathname]);
+  const routeContext = useMemo<RouteContext>(() => studyProject ? {scope:'project',projectId:studyProject} : deriveRouteContext(location.pathname), [location.pathname,studyProject]);
 
   const overrideMatchesRoute = useMemo(() => {
     if (!override) return false;

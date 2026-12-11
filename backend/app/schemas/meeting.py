@@ -56,6 +56,7 @@ class MeetingUpdate(BaseModel):
 
 class Meeting(MeetingBase):
     id: str
+    project_name: Optional[str] = None
     organizer_id: Optional[str] = None
     phase: str = 'pre'  # pre / in / post
     recording_url: Optional[str] = None

@@ -21,6 +21,7 @@ class Brief(BaseModel):
     enroll: bool = False
     total_sessions: int | None = Field(default=None, ge=1, le=60)
     edit_session: int | None = Field(default=None, ge=1, le=60)
+    remove_session: int | None = Field(default=None, ge=1, le=60)
 
 
 class SessionDraft(BaseModel):
@@ -129,14 +130,20 @@ def create(db, user, payload, enroll_video):
         "(true only if explicitly asked to add/import the course). Honor the user's numbers. For a revision inherit "
         "unspecified schedule values from previous; otherwise default to 4 weeks, 3 sessions/week, 60 minutes. "
         "Return total_sessions equal to the NEW total, applying requested additions/removals to previous_count. "
-        "edit_session is the 1-based session number only for a request limited to changing one existing session, otherwise null.",
+        "edit_session is the 1-based session number only for changing one existing session, otherwise null. "
+        "remove_session is the 1-based index when the user explicitly asks to remove a particular session; otherwise null.",
         {"request": payload.prompt, "previous": previous and previous["schedule"], "previous_count":previous and len(previous["sessions"])}, tokens=300)
     try:
         brief = Brief.model_validate(raw)
     except ValidationError as exc:
         raise HTTPException(422, "plan_schedule") from exc
     count = brief.total_sessions or brief.weeks * brief.per_week
-    if previous and brief.edit_session:
+    removed = brief.remove_session if previous else None
+    if removed:
+        count = len(previous["sessions"]) - 1
+        if count < 1 or removed > count + 1:
+            raise HTTPException(422, "plan_schedule")
+    elif previous and brief.edit_session:
         count = len(previous["sessions"])
         if brief.edit_session > count:
             raise HTTPException(422,"plan_schedule")
@@ -173,7 +180,9 @@ def create(db, user, payload, enroll_video):
     schedule = {"weeks": math.ceil(count/brief.per_week), "per_week": brief.per_week, "minutes": brief.minutes}
     sessions = []
     stop = count
-    if previous and brief.edit_session:
+    if removed:
+        sessions = [s for ordinal,s in enumerate(previous["sessions"],1) if ordinal != removed]
+    elif previous and brief.edit_session:
         sessions = list(previous["sessions"][:brief.edit_session-1])
         stop = brief.edit_session
     elif previous and count != len(previous["sessions"]) and previous["schedule"]["minutes"] == brief.minutes:
@@ -212,7 +221,7 @@ def create(db, user, payload, enroll_video):
             sessions.append({"video_id": s.video, "title": item["title"], "objective": s.objective, "exercise": s.exercise,
                              "check": s.check, "start": clip and clip["start"], "end": clip and clip["end"],
                              "watch_minutes": watch, "practice_minutes": brief.minutes-watch})
-    if previous and brief.edit_session:
+    if previous and brief.edit_session and not removed:
         sessions.extend(previous["sessions"][brief.edit_session:])
     result = {"title": course["title"], "playlist_id": playlist, "schedule": schedule, "sessions": sessions,
               "evidence_count": sum(bool(item["clips"]) for item in library.values()), "lesson_count": len(library)}

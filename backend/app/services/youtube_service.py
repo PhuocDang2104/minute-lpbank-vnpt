@@ -113,6 +113,27 @@ def _yt_dlp(options, url, timeout):
     return result.stdout
 
 
+@lru_cache(maxsize=64)
+def _public_video_stream(video, time_bucket):
+    # Signed media links are short-lived. Reuse them briefly for follow-up questions.
+    output = _yt_dlp(["--no-playlist", "-f", "bv[ext=mp4][protocol=https][height<=720]/b[ext=mp4][protocol=https]", "-g"], watch_url(video), 15)
+    stream = output.strip()
+    url = urlsplit(stream)
+    if url.scheme != "https" or not (url.hostname or "").endswith(".googlevideo.com") or url.username or url.password:
+        raise MediaError("video_unavailable")
+    return stream
+
+
+def public_frame_at(video, seconds):
+    if not VIDEO_ID.fullmatch(video or ""):
+        return None
+    try:
+        stream = _public_video_stream(video, int(time.time() // 300))
+        return study_media.read_frame(stream, seconds, "https,tls,tcp")
+    except (OSError, ValueError, subprocess.SubprocessError, MediaError):
+        return None
+
+
 def playlist_page(playlist, page):
     first = (page - 1) * PAGE_SIZE + 1
     try:

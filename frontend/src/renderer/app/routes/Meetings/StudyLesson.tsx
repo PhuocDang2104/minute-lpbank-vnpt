@@ -46,6 +46,7 @@ function LessonView({ id }: { id: string }) {
   const [uploading, setUploading] = useState(false)
   const [snapshot, setSnapshot] = useState<{ url: string; seconds: number | null } | null>(null)
   const [pictureError, setPictureError] = useState(false)
+  const [selectedTime, setSelectedTime] = useState('')
   const native = useRef<HTMLVideoElement>(null)
   const capture = usePlayerFrame()
   const scroll = useRef<HTMLDivElement>(null)
@@ -59,10 +60,12 @@ function LessonView({ id }: { id: string }) {
   const lastRequest = useRef<{ question: string; id: string; seconds: number | null; frame?: string } | null>(null)
   const onPlayerError = useCallback(() => { setBlocked(true); setPlayhead(-1) }, [])
   const video = lesson?.video_id
+  const external = !!lesson && !lesson.playback_query && (lesson.embeddable === false || blocked)
   useEffect(() => {
     if (!video || !initialAt) return
+    if (external) { setPlayhead(initialAt); return }
     player.current?.seek(initialAt)
-  }, [video,initialAt])
+  }, [video,initialAt,external,setPlayhead])
   useEffect(() => {
     let active = true
     studyApi.words(id).then(words => {if(active) setWordTimes(words)}).catch(() => {})
@@ -128,15 +131,11 @@ function LessonView({ id }: { id: string }) {
     setPending(question)
     setChatError(null)
     try {
-      let image = snapshot?.url || capture.frame()
+      const image = snapshot?.url || capture.frame()
       const visual = /\b(slides?|figures?|charts?|diagrams?|graphs?|screens?)\b|ảnh|biểu đồ|sơ đồ|(?<!mô )(?<!đội )hình/iu.test(question)
       const currentTime = clock.read()
-      const waitingForSpeech = !!lesson && ['processing','queued'].includes(lesson.status) && currentTime > lesson.processed_seconds + 1
       if (!snapshot && !external && currentTime < 0) throw 'player_not_ready'
-      if (!image && !lesson?.playback_query && (visual || (waitingForSpeech && !external))) {
-        if (capture.supported && lesson?.embeddable !== false && !blocked) image = await capture.start()
-        if (!image) throw 'frame_required'
-      }
+      if (!image && visual && currentTime < 0) throw 'frame_required'
       const at = snapshot ? snapshot.seconds : clock.read() >= 0 ? clock.read() : null
       if (lastRequest.current?.question !== question || lastRequest.current.seconds !== at || lastRequest.current.frame !== image)
         lastRequest.current = { question, id: crypto.randomUUID(), seconds: at, frame:image }
@@ -159,12 +158,12 @@ function LessonView({ id }: { id: string }) {
   }
   async function attachImage(file?: File) {
     if (!file) return
-    const seconds = playhead >= 0 ? playhead : null
+    const seconds = clock.read() >= 0 ? clock.read() : initialAt || null
     setPictureError(false)
     try {
       if (file.size > 16 * 1024 * 1024) throw Error()
       const bitmap = await createImageBitmap(file)
-      const ratio = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height))
+      const ratio = Math.min(1, 1440 / Math.max(bitmap.width, bitmap.height))
       const canvas = document.createElement('canvas')
       canvas.width = Math.max(1, Math.round(bitmap.width * ratio))
       canvas.height = Math.max(1, Math.round(bitmap.height * ratio))
@@ -172,13 +171,13 @@ function LessonView({ id }: { id: string }) {
       if (!context) throw Error()
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
       bitmap.close()
-      setSnapshot({ url: canvas.toDataURL('image/jpeg', 0.78), seconds })
+      const jpeg = canvas.toDataURL('image/jpeg', 0.86)
+      setSnapshot({ url: jpeg.length <= 900000 ? jpeg : canvas.toDataURL('image/jpeg', 0.55), seconds })
     } catch { setPictureError(true) }
   }
 
   const loadNotice = loadError != null && <div className="study-error" role="alert">{studyError(loadError, lt)} <button onClick={() => setReload(n => n + 1)}>{lt('Tải lại', 'Reload')}</button></div>
   if (!lesson) return <div className="study-page"><Link className="study-back" to="/app/study"><ArrowLeft size={16}/>{lt('Học tập', 'Learning')}</Link>{loadNotice || <p className="study-status" role="status"><Loader2 className="study-spin" size={18}/>{lt('Đang mở bài học…', 'Opening lesson…')}</p>}</div>
-  const external = !lesson.playback_query && (lesson.embeddable === false || blocked)
   const activeLine = (cue: Segment, showTiming = false) => {
     const line = translated(cue.index) || cue.text
     return current?.index === cue.index && karaoke && !external
@@ -263,7 +262,7 @@ function LessonView({ id }: { id: string }) {
           </div>
         </> : <>
           <div ref={chatLog} className="study-discussion" role="log" aria-live="polite">
-            {!turns.length && !pending && <div className="study-chat-start"><MessageSquare size={24}/><h2>{lt('Bạn muốn hiểu rõ phần nào?', 'What would you like to understand?')}</h2><p>{lt('Hỏi về lời giảng hoặc slide tại thời điểm đang xem. Trợ giảng có thể đọc hình khi bạn chia sẻ tab hoặc đính kèm ảnh.', 'Ask about the lecture or the slide at the current time. The tutor can read the slide when you share the tab or attach an image.')}</p></div>}
+            {!turns.length && !pending && <div className="study-chat-start"><MessageSquare size={24}/><h2>{lt('Bạn muốn hiểu rõ phần nào?', 'What would you like to understand?')}</h2><p>{lt('Hỏi về lời giảng hoặc slide. Minute lấy khung hình tại mốc đang xem và dùng phần lời đã có ở gần đó.', 'Ask about the lecture or slide. Minute reads the frame at your current time alongside the available transcript.')}</p></div>}
             {turns.map(m => <div key={m.id} className={'study-message ' + m.role}><small>{m.role === 'user' ? lt('Bạn', 'You') : lt('Trợ giảng', 'Tutor')}</small>
               <MarkdownRenderer content={m.content}/>
               {!!m.citations.length && <div className="study-citations">{m.citations.map(c => <span key={c.index}>{c.seconds == null ? lt('Ảnh đính kèm', 'Attached image') : c.lesson_id && c.lesson_id !== id ? <Link to={'/app/meetings/'+c.lesson_id+'/study?at='+c.seconds}>{lt('Bài trước', 'Previous lecture')} · {clockTime(c.seconds)}</Link> : timestamp(c.seconds, c.kind === 'frame' ? '▣ ' + clockTime(c.seconds) : undefined)}</span>)}</div>}
@@ -273,6 +272,19 @@ function LessonView({ id }: { id: string }) {
           </div>
           <div className="study-question-context">
             {playhead >= 0 && <span>{external ? lt('Đoạn đã chọn', 'Selected passage') : lt('Đang xem', 'Watching')} · {clockTime(playhead)}</span>}
+            {external && <form className="study-manual-time" onSubmit={e=>{
+              e.preventDefault()
+              const field=e.currentTarget.querySelector('input')!
+              const seconds=selectedTime.split(':').reduce((total,part)=>total*60+Number(part),0)
+              if (lesson.duration_seconds && seconds>lesson.duration_seconds) {
+                field.setCustomValidity(lt('Mốc này vượt thời lượng video.','This time exceeds the video duration.'));field.reportValidity();return
+              }
+              setPlayhead(seconds);setSelectedTime('')
+            }}>
+              <input required aria-label={lt('Mốc đang xem trên YouTube','Current time on YouTube')} placeholder="mm:ss" pattern="([0-9]{1,2}:)?[0-9]{1,3}:[0-5][0-9]" value={selectedTime}
+                onChange={e=>{e.currentTarget.setCustomValidity('');setSelectedTime(e.target.value)}}/>
+              <button type="submit" className="study-select-cue">{lt('Chọn mốc','Set time')}</button>
+            </form>}
             {processing && playhead > lesson.processed_seconds + 1 && <span>{lt('Lời chưa tới đây · ASR','Transcript pending here · ASR')} {clockTime(lesson.processed_seconds)}</span>}
             {lesson.playback_query && !snapshot ? <span>{lt('Kèm khung hình video', 'Includes video frame')}</span> : <label className="study-file">{lt('Đính kèm ảnh slide', 'Attach slide image')}<input type="file" accept="image/*" disabled={!!pending} onChange={e => { void attachImage(e.target.files?.[0]); e.target.value = '' }}/></label>}
             {!external && !lesson.playback_query && capture.supported && <button type="button" className="study-select-cue" disabled={capture.starting}

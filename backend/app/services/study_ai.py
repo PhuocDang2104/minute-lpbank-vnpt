@@ -38,7 +38,7 @@ def _request(endpoint, **kwargs):
 def chat(instructions, data, *, frame=None, tokens=1600):
     content = [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]
     if frame:
-        content.append({"type": "image_url", "image_url": {"url": frame, "detail": "auto"}})
+        content.append({"type": "image_url", "image_url": {"url": frame, "detail": "high"}})
     result = _request("chat/completions", json={
         "model": os.getenv("STUDY_CHAT_MODEL", "gpt-4o-mini"),
         "messages": [{"role": "system", "content": instructions},

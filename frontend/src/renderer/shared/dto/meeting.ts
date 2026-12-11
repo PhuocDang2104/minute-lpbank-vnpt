@@ -42,6 +42,7 @@ export interface Meeting {
   recording_url?: string | null;
   recordingUrl?: string | null; // backward compatibility for camelCase payloads
   project_id?: string;
+  project_name?: string;
   created_at?: string; // ISO string
   organizer?: Participant | User;
   participants?: Participant[];
