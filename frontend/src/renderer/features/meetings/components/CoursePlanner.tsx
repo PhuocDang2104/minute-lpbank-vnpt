@@ -54,6 +54,7 @@ export function CoursePlanner({ project, playlist }: {project?: string; playlist
         <p className="planner-request">{plan.prompt}</p>
         <h3>{plan.result.title}</h3><p>{plan.result.schedule.weeks} {lt('tuần','weeks')} · {plan.result.sessions.length} {lt('buổi','sessions')} · {plan.result.schedule.minutes} {lt('phút/buổi','min/session')}</p>
         <small>{lt('Đã đối chiếu transcript','Transcript available')} · {plan.result.evidence_count}/{plan.result.lesson_count} {lt('bài','lectures')}</small>
+        {plan.result.evidence_count < plan.result.lesson_count && <p>{lt('Mở bài còn thiếu để Minute chuẩn bị transcript. Khi bài đã có lời, gửi “Cập nhật các mốc video” để sửa giáo án.', 'Open a missing lesson to prepare its transcript. Once it is ready, ask to update the video intervals.')}</p>}
         {plan.result.sessions.map((s,i) => <div key={i}>
           {i % plan.result.schedule.per_week === 0 && <h4>{lt('Tuần','Week')} {1+Math.floor(i / plan.result.schedule.per_week)}</h4>}
           <details className="planner-session" open={i===0}><summary>{lt('Buổi','Session')} {i+1} · {s.objective}</summary>

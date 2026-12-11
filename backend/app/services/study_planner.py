@@ -46,6 +46,10 @@ def explicit_playlist(prompt):
                 return playlist
         except ValueError:
             continue
+    if re.search(r"\bcs\s*231n\b", prompt, re.I):
+        edition = re.search(r"\b(2017|2025)\b", prompt)
+        if edition:
+            return course_agent.resolve("Stanford CS231n " + edition.group())
     return None
 
 
@@ -89,7 +93,7 @@ def sources(db, user, project, videos, minutes):
     for video in videos:
         vid = video["video_id"]
         cues = public.get(vid, [])
-        if not cues and vid in owned:
+        if vid in owned:
             chunks = list_transcript_chunks(db, str(owned[vid]), limit=50000).chunks
             cues = [(c.start_time, c.end_time, c.text) for c in chunks]
         library[vid] = {"title": video["title"], "clips": clips_for(cues, minutes)}
@@ -150,8 +154,8 @@ def create(db, user, payload, enroll_video):
             ordered = list(library)
             first = max(0, len(ordered)*offset//count - 1)
             last = min(len(ordered)-1, math.ceil(len(ordered)*(offset+length)/count))
-            candidates = {ordered[round(first + i*(last-first)/23)]: library[ordered[round(first + i*(last-first)/23)]]
-                          for i in range(24)}
+            keys = [ordered[round(first + i*(last-first)/23)] for i in range(24)]
+            candidates = {key: library[key] for key in keys}
         response = study_ai.chat("Plan the requested course in " + payload.language + ". Return JSON with sessions array "
             "of exactly batch_size sessions. Each object: video (one provided video ID), clip (zero-based index "
             "of a supplied excerpt, null if unavailable), objective, exercise, check (specific strings). "

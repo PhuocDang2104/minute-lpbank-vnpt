@@ -6,6 +6,7 @@ def test_prompt_picks_exact_stanford_edition_and_markdown_url():
     pid = "PL3FW7Lu3i5JvHM8ljYj-zLfQRF3EO8sYv"
     assert course_agent.resolve("Stanford CS231n Spring 2017") == pid
     assert explicit_playlist(f"Soạn giáo án từ [playlist](https://www.youtube.com/playlist?list={pid}).") == pid
+    assert explicit_playlist("Soạn giáo án Stanford CS231n Xuân 2017 trong 4 tuần") == pid
 
 
 def test_verified_clips_fit_budget_and_use_source_boundaries():
