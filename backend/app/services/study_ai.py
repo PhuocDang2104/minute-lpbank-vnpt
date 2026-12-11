@@ -37,13 +37,17 @@ def _request(endpoint, **kwargs):
 
 def chat(instructions, data, *, frame=None, tokens=1600):
     content = [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]
+    model = os.getenv("STUDY_CHAT_MODEL", "gpt-4o-mini")
     if frame:
+        model = os.getenv("STUDY_VISION_MODEL", "gpt-5.4-mini")
         content.append({"type": "image_url", "image_url": {"url": frame, "detail": "high"}})
+    generation = ({"reasoning_effort": "low", "max_completion_tokens": tokens + 1000}
+                  if model.startswith("gpt-5") else {"temperature": 0.1, "max_tokens": tokens})
     result = _request("chat/completions", json={
-        "model": os.getenv("STUDY_CHAT_MODEL", "gpt-4o-mini"),
+        "model": model,
         "messages": [{"role": "system", "content": instructions},
                      {"role": "user", "content": content}],
-        "response_format": {"type": "json_object"}, "temperature": 0.1, "max_tokens": tokens,
+        "response_format": {"type": "json_object"}, **generation,
     })
     try:
         return json.loads(result["choices"][0]["message"]["content"])
