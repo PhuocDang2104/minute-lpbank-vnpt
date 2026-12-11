@@ -124,6 +124,8 @@ def answer(db, meeting_id, user_id, question, language, request_id=None, *, seco
         "only when visual evidence supports the answer. For a slide, explain the actual labels, axes, trends and their meaning, "
         "reading visible values where legible. Distinguish bar heights from annotation boxes such as layer counts. "
         "For a chart, first return a short observations field listing visible values, annotation boxes and any axis label. "
+        "Associate each bar only with a name printed under that same bar. Leave unnamed categories unnamed. "
+        "Use the observations to answer the specific comparison asked; omit unrelated columns and do not repeat the full observations list. "
         "Report the axis metric, unit and whether higher is better only if the slide or the supplied speech establishes them. "
         "If the metric is unlabeled, give the observed values and say which label is missing. Never assume a number is accuracy. "
         "Cite only passages that support an actual claim in your answer. A frame alone is sufficient even when ASR has not reached this point. "
