@@ -286,6 +286,7 @@ export const MeetingDetail = () => {
 
   const startTime = meeting.start_time ? new Date(meeting.start_time) : null;
   const sessionDateRaw = meeting.session_date || (meeting.start_time ? meeting.start_time.slice(0, 10) : null);
+  if (meeting.recording_url === 'minute:planned-session') return <Navigate replace to={'/app/study?unit='+meeting.id} />;
   if (meeting.youtube_lesson) return <Navigate replace to={lessonPath(meeting.id)} />;
   const sessionDate = sessionDateRaw ? new Date(`${sessionDateRaw}T00:00:00`) : null;
   const sessionIdValue = streamSessionId || meeting.id;

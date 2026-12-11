@@ -18,8 +18,9 @@ from app.services.storage_client import generate_presigned_get_url
 from app.schemas.knowledge import KnowledgeDocument
 from app.core.security import get_current_user_optional
 from datetime import datetime
+from app.api.course_access import guard_course_resource
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(guard_course_resource)])
 
 
 @router.get('/', response_model=MeetingList)
@@ -29,6 +30,7 @@ def list_meetings(
     phase: Optional[str] = None,
     meeting_type: Optional[str] = None,
     project_id: Optional[str] = None,
+    account=Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
     """List all meetings with optional filters"""
@@ -38,7 +40,7 @@ def list_meetings(
         limit=limit,
         phase=phase,
         meeting_type=meeting_type,
-        project_id=project_id
+        project_id=project_id, viewer=(account or {}).get("sub"), workspace_list=True
     )
     return MeetingList(meetings=meetings, total=total)
 

@@ -254,7 +254,7 @@ const ChatSidebar = () => {
   });
   const [inputValue, setInputValue] = useState('');
   useEffect(() => {
-    if (new URLSearchParams(location.search).get('mode') === 'planner') { setMode('planner'); setIsOpen(true) }
+    if (location.pathname==='/app/study' && ['planner','course'].includes(new URLSearchParams(location.search).get('mode') || '')) setIsOpen(false)
   }, [location.key, location.search]);
   const [messagesByContext, setMessagesByContext] = useState<Record<string, ChatMessage[]>>({});
   const [pendingByContext, setPendingByContext] = useState<Record<string, boolean>>({});
@@ -452,7 +452,7 @@ const ChatSidebar = () => {
 
         <div className="planner-modes"><button aria-pressed={mode==='chat'} onClick={() => setMode('chat')}>{lt('Hỏi đáp','Chat')}</button>
           <button aria-pressed={mode==='planner'} onClick={() => setMode('planner')}>{lt('Soạn giáo án','Course planner')}</button></div>
-        {mode === 'planner' ? <CoursePlanner key={String(context.projectId || studyProject)+':'+String(studyPlaylist)} project={context.projectId || studyProject} playlist={studyPlaylist}/> : <>
+        {mode === 'planner' && context.scope==='meeting' ? <div className="planner-folder-link"><a href="#/app/study">{lt('Mở khóa học trong trang Học tập','Open courses in Learn from YouTube')}</a></div> : mode === 'planner' ? <CoursePlanner key={String(context.projectId || studyProject)+':'+String(studyPlaylist)} project={context.projectId || studyProject} playlist={studyPlaylist}/> : <>
         <div className="ai-sidebar__messages">
           {isEmpty ? (
             <div className="ai-sidebar__empty">

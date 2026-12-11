@@ -1,4 +1,5 @@
 from app.services import course_agent
+from app.services.lesson_chat import _thread, needs_frame
 from app.services.study_planner import explicit_playlist, clips_for
 
 
@@ -18,3 +19,17 @@ def test_verified_clips_fit_budget_and_use_source_boundaries():
         assert 0 < c["end"] - c["start"] < 600
     assert clips_for([], 60) == []
     assert clips_for([(5, 2000, "long passage")], 5) == []
+
+
+def test_chat_follows_the_session_and_is_private_to_its_learner():
+    thread = _thread("lecture", "learner", "slot")
+    assert thread == _thread("new-lecture", "learner", "slot")
+    assert thread != _thread("lecture", "learner", "another-slot")
+    assert thread != _thread("lecture", "someone-else", "slot")
+    assert thread != _thread("lecture", "learner")
+
+
+def test_slide_question_needs_frame_but_model_question_can_use_transcript():
+    assert needs_frame("Giải thích figure trong slide")
+    assert needs_frame("Biểu đồ này nói gì?")
+    assert not needs_frame("Giải thích mô hình CNN")

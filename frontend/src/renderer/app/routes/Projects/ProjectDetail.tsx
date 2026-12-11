@@ -375,6 +375,7 @@ const ProjectDetail = () => {
           <p>{project.description || lt('Chưa có mô tả. Bạn có thể cập nhật thêm.', 'No description yet. You can update it.')}</p>
         </div>
         <div className="project-detail__actions">
+          {project.course_playlist_id && <Link className="btn btn--primary" to={'/app/study?mode=course&project='+project.id}>{lt('Giáo án và các buổi học','Course plan and sessions')}</Link>}
           <Link className="btn btn--secondary" to={studyPath('', project.id)}>{lt('Học từ YouTube', 'Learn from YouTube')}</Link>
           <button className="btn btn--secondary" onClick={() => setShowUploadModal(true)}>
             <Upload size={16} />

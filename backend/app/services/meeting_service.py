@@ -163,7 +163,7 @@ def list_meetings(
     limit: int = 50,
     phase: Optional[str] = None,
     meeting_type: Optional[str] = None,
-    project_id: Optional[str] = None
+    project_id: Optional[str] = None, viewer: Optional[str] = None, workspace_list: bool = False
 ) -> Tuple[List[Meeting], int]:
     """List meetings with filters"""
     
@@ -183,6 +183,15 @@ def list_meetings(
     """
     count_query = "SELECT COUNT(*) FROM meeting WHERE 1=1"
     params = {}
+    if workspace_list:
+        visible = """ AND NOT EXISTS(SELECT 1 FROM study_plan_session ss WHERE ss.meeting_id=meeting.id
+                    AND (NOT ss.active OR ss.user_id IS DISTINCT FROM CAST(:viewer AS uuid)))
+                    AND NOT EXISTS(SELECT 1 FROM study_course_folder f JOIN project p ON p.id=f.project_id
+                    WHERE f.project_id=meeting.project_id AND p.owner_id IS DISTINCT FROM CAST(:viewer AS uuid)
+                    AND NOT EXISTS(SELECT 1 FROM project_member pm WHERE pm.project_id=p.id AND pm.user_id=:viewer))"""
+        query += visible
+        count_query += visible
+        params["viewer"] = viewer
     
     if phase:
         query += " AND phase = :phase"

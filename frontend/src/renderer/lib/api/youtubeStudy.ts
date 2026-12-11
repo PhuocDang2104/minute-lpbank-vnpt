@@ -2,6 +2,8 @@ import api, { ApiError } from '../apiClient'
 import { API_URL } from '../../config/env'
 
 export interface Lesson {
+  course_folder?: boolean
+  planned_session?: PlannedSession
   meeting_id: string
   video_id: string
   playlist_id: string | null
@@ -22,8 +24,9 @@ export interface Lesson {
 }
 
 export interface Segment { index: number; start: number; end: number; text: string }
-export interface Turn { id: string; role: 'assistant' | 'user'; content: string; citations: { index: number; seconds: number | null; kind?: string }[] }
+export interface Turn { id: string; role: 'assistant' | 'user'; content: string; citations: { index: number; seconds: number | null; kind?: string; lesson_id?: string }[] }
 export interface Playlist {
+  project_id?: string
   prepared?: boolean
   prepared_count?: number
   kind: 'playlist'
@@ -36,27 +39,32 @@ export interface Playlist {
 
 const root = '/study/youtube'
 export interface PlannedSession {
+  session_id?: string
   video_id: string; title: string; objective: string; exercise: string; check: string
   start: number | null; end: number | null; watch_minutes: number; practice_minutes: number
 }
 export interface PlanTurn {
   request_id: string; prompt: string
-  result: { title: string; playlist_id: string; schedule: { weeks: number; per_week: number; minutes: number };
+  result: { title: string; project_id: string; playlist_id: string; schedule: { weeks: number; per_week: number; minutes: number };
     evidence_count: number; lesson_count: number; sessions: PlannedSession[] }
 }
 export type TimedWord = [string, number, number]
+export interface CourseFolder { project_id:string; title:string; playlist_id:string; sessions:number; lectures:number }
+export const folderPath = (id: string) => '/app/study?project='+encodeURIComponent(id)+'&mode=course'
 export const studyApi = {
+  courses: () => api.get<CourseFolder[]>(root+'/courses'),
+  openSession: (id:string) => api.post<{meeting_id:string;session_id:string;at:number|null}>(root+'/sessions/'+id+'/open'),
   words: (id: string) => api.get<TimedWord[]>(root + '/' + id + '/word-timings'),
   plans: (project?: string, playlist?: string) => api.get<PlanTurn[]>(root + '/planner', { project_id: project, playlist_id: playlist }),
   plan: (prompt: string, language: string, requestId: string, project?: string, playlist?: string, previous?: string) =>
     api.post<PlanTurn>(root + '/planner', { prompt, language, request_id: requestId, project_id: project, playlist_id: playlist, previous_id: previous }),
   open: (url: string, project?: string | null, page = 1) =>
     api.post<Playlist | { kind: 'lesson'; meeting_id: string }>(root, { url, project_id: project || null, page }),
-  get: (id: string) => api.get<Lesson>(root + '/' + id),
+  get: (id: string,unit?:string) => api.get<Lesson>(root + '/' + id,{session_id:unit}),
   transcript: (id: string, after = -1) => api.get<Segment[]>(root + '/' + id + '/transcript', { after }),
-  history: (id: string) => api.get<Turn[]>(root + '/' + id + '/chat'),
-  ask: (id: string, question: string, language: string, requestId: string, seconds: number | null, frame?: string) =>
-    api.post<{ messages: Turn[] }>(root + '/' + id + '/chat', { question, language, request_id: requestId, seconds, frame }),
+  history: (id: string, session?:string) => api.get<Turn[]>(root + '/' + id + '/chat',{session_id:session}),
+  ask: (id: string, question: string, language: string, requestId: string, seconds: number | null, frame?: string, session?:string) =>
+    api.post<{ messages: Turn[] }>(root + '/' + id + '/chat', { question, language, request_id: requestId, seconds, frame, session_id:session }),
   translations: (id: string, start: number, language: string) =>
     api.post<{ index: number; translation: string }[]>(root + '/' + id + '/translations', { start, language }),
   playback: (id: string, query: string) => API_URL + '/api/v1' + root + '/' + id + '/recording?' + query,
@@ -86,6 +94,11 @@ type Localize = (vi: string, en: string) => string
 export function studyError(error: unknown, lt: Localize) {
   const code = error instanceof ApiError ? (error.data as { detail?: string })?.detail : error
   switch (code) {
+    case 'plan_changed': return lt('Giáo án đã được cập nhật. Hãy xem bản mới trước khi gửi lại yêu cầu.', 'The plan has changed. Review the latest version before retrying.')
+    case 'frame_required': return lt('Để đọc slide, hãy chia sẻ chính tab Minute hoặc đính kèm ảnh rồi gửi lại.', 'To read this slide, share this Minute tab or attach an image and send again.')
+    case 'frame_unclear': return lt('Chữ trong khung hình chưa đủ rõ. Dừng video ở slide hoặc đính kèm ảnh rõ hơn.', 'The frame is unclear. Pause on the slide or attach a clearer image.')
+    case 'transcript_at_playhead_pending': return lt('ASR chưa tới đoạn đang xem. Bạn có thể hỏi về hình hoặc chờ lời của đoạn này.', 'ASR has not reached this moment. Ask about the frame or wait for this passage.')
+    case 'course_scope_mismatch': return lt('Khóa này thuộc một thư mục khác. Mở khóa từ trang Học tập.', 'This course belongs to another folder. Open it from Learning.')
     case 'plan_course_required': return lt('Nhập tên khóa và kênh, hoặc dán link playlist.', 'Include a course and channel name, or paste a playlist URL.')
     case 'plan_schedule': return lt('Chọn tối đa 60 buổi, mỗi buổi từ 5 đến 240 phút.', 'Choose up to 60 sessions of 5–240 minutes each.')
     case 'plan_unavailable': return lt('Chưa tạo đủ các buổi. Hãy gửi lại yêu cầu.', 'The plan was incomplete. Please retry.')

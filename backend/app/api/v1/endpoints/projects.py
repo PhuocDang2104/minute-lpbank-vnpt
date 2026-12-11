@@ -12,8 +12,11 @@ from app.schemas.project import (
     ProjectMemberCreate,
 )
 from app.services import project_service
+from app.services.course_workspace import binding
+from app.api.course_access import guard_course_resource
+from app.core.security import get_current_user_optional
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(guard_course_resource)])
 
 
 @router.get("/", response_model=ProjectList)
@@ -23,6 +26,7 @@ def list_projects(
     search: str | None = None,
     department_id: str | None = None,
     organization_id: str | None = None,
+    account=Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
     return project_service.list_projects(
@@ -32,6 +36,7 @@ def list_projects(
         search=search,
         department_id=department_id,
         organization_id=organization_id,
+        viewer=(account or {}).get("sub"),
     )
 
 
@@ -51,6 +56,7 @@ def get_project(
     project = project_service.get_project(db=db, project_id=project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    project.course_playlist_id = binding(db,project_id)
     return project
 
 

@@ -135,6 +135,8 @@ const Meetings = () => {
 
   useEffect(() => {
     loadData()
+    window.addEventListener('minute-course-updated',loadData)
+    return () => window.removeEventListener('minute-course-updated',loadData)
   }, [loadData])
 
   const normalizedSearch = search.trim().toLowerCase()
@@ -408,6 +410,7 @@ const Meetings = () => {
                       <div>{lt('Tên phiên', 'Session')}</div>
                       <div>{lt('Loại', 'Type')}</div>
                       <div>{lt('Ngày tạo', 'Created')}</div>
+                      <div>Workspace</div>
                       <div></div>
                     </div>
                     {recentMeetings.map(meeting => (
@@ -500,17 +503,12 @@ const DriveSuggestedRow = ({
           </div>
           <div>
             <div className="drive-file-title">{meeting.title}</div>
-            {projectName && (
-              <div className="drive-file-meta drive-file-meta--project">
-                <FolderOpen size={12} />
-                <span>{lt('Dự án', 'Project')}: {projectName}</span>
-              </div>
-            )}
           </div>
         </div>
       </div>
       <div className="drive-table__cell">{typeLabel}</div>
       <div className="drive-table__cell">{createdLabel}</div>
+      <div className="drive-table__cell drive-workspace-cell" title={projectName}>{projectName || '—'}</div>
       <div className="drive-table__cell drive-table__cell--menu">
         <div
           className="drive-menu-wrapper"

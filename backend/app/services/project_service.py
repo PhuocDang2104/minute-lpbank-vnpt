@@ -221,14 +221,16 @@ def list_projects(
     search: Optional[str] = None,
     department_id: Optional[str] = None,
     organization_id: Optional[str] = None,
+    viewer: Optional[str] = None,
 ) -> ProjectList:
     project_columns = _table_columns(db, "project")
     doc_table = _resolve_document_table(db)
     has_project_member = _table_exists(db, "project_member") and _table_has_column(db, "project_member", "project_id")
     has_project_id_on_document = bool(doc_table) and _table_has_column(db, doc_table, "project_id")
 
-    conditions = ["1=1"]
-    params: dict[str, object] = {"skip": skip, "limit": limit}
+    conditions = ["""(NOT EXISTS(SELECT 1 FROM study_course_folder f WHERE f.project_id=p.id)
+        OR p.owner_id=:viewer OR EXISTS(SELECT 1 FROM project_member pm WHERE pm.project_id=p.id AND pm.user_id=:viewer))"""]
+    params: dict[str, object] = {"skip": skip, "limit": limit,"viewer":viewer}
 
     if search:
         search_conditions: list[str] = []
@@ -294,6 +296,7 @@ def list_projects(
             SELECT project_id, COUNT(*) AS meeting_count
             FROM meeting
             WHERE project_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM study_plan_session s WHERE s.meeting_id=meeting.id AND NOT s.active)
             GROUP BY project_id
         ) m ON m.project_id = p.id
         {doc_join}
@@ -368,6 +371,7 @@ def get_project(db: Session, project_id: str) -> Optional[Project]:
                 SELECT project_id, COUNT(*) AS meeting_count
                 FROM meeting
                 WHERE project_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM study_plan_session s WHERE s.meeting_id=meeting.id AND NOT s.active)
                 GROUP BY project_id
             ) m ON m.project_id = p.id
             {doc_join}

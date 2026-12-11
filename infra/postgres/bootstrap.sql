@@ -17,3 +17,4 @@
 \i /minute-init/14_youtube_lessons.sql
 \i /minute-init/15_study_playback.sql
 \i /minute-init/16_course_plans.sql
+\i /minute-init/17_course_workspace.sql

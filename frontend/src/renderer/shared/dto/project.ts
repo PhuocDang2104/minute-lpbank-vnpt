@@ -1,4 +1,5 @@
 export interface Project {
+  course_playlist_id?: string
   id: string
   name: string
   code?: string

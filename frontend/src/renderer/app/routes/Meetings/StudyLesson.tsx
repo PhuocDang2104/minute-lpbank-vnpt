@@ -5,7 +5,7 @@ import { MarkdownRenderer } from '../../../components/MarkdownRenderer'
 import { YouTubePlayer, type LessonPlayback } from '../../../features/meetings/components/YouTubePlayer'
 import { useStudyTranslation } from '../../../features/meetings/components/useStudyTranslation'
 import { usePlayerFrame } from '../../../features/meetings/components/usePlayerFrame'
-import { CoursePlanner } from '../../../features/meetings/components/CoursePlanner'
+import { folderPath } from '../../../lib/api/youtubeStudy'
 import { Karaoke, playbackClock } from '../../../features/meetings/components/Karaoke'
 import type { TimedWord } from '../../../lib/api/youtubeStudy'
 import { useLocaleText } from '../../../i18n/useLocaleText'
@@ -20,6 +20,7 @@ function LessonView({ id }: { id: string }) {
   const [reload, setReload] = useState(0)
   const [tab, setTab] = useState<'transcript' | 'chat' | 'planner'>('transcript')
   const [search] = useSearchParams()
+  const unit = search.get('unit') || undefined
   const initialAt = Math.max(0, Number(search.get('at')) || 0)
   const [filter, setFilter] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
@@ -86,7 +87,7 @@ function LessonView({ id }: { id: string }) {
     setSegments([])
     async function poll() {
       try {
-        const value = await studyApi.get(id)
+        const value = await studyApi.get(id,unit)
         if (!active) return
         setLesson(old => {
           const expiry = Number(new URLSearchParams(old?.playback_query || '').get('expires'))
@@ -105,12 +106,13 @@ function LessonView({ id }: { id: string }) {
     }
     void poll()
     return () => { active = false; clearTimeout(timer) }
-  }, [id, reload])
+  }, [id, unit, reload])
   useEffect(() => {
     let active = true
-    studyApi.history(id).then(items => { if (active) setTurns(items) }).catch(e => { if (active) setChatError(e) })
+    setTurns([])
+    studyApi.history(id,unit).then(items => { if (active) setTurns(items) }).catch(e => { if (active) setChatError(e) })
     return () => { active = false }
-  }, [id])
+  }, [id,unit])
   useEffect(() => {
     if (tab === 'chat' && chatLog.current) chatLog.current.scrollTop = chatLog.current.scrollHeight
   }, [turns, pending, tab])
@@ -124,14 +126,21 @@ function LessonView({ id }: { id: string }) {
     event.preventDefault()
     const question = draft.trim()
     if (!question || pending) return
-    if (lastRequest.current?.question !== question || (snapshot && lastRequest.current.frame !== snapshot.url))
-      lastRequest.current = { question, id: crypto.randomUUID(), seconds: snapshot ? snapshot.seconds : playhead >= 0 ? playhead : null, frame: snapshot?.url || capture.frame() }
     setPending(question)
-    setDraft('')
     setChatError(null)
     try {
-      const { messages } = await studyApi.ask(id, question, language, lastRequest.current.id, lastRequest.current.seconds, lastRequest.current.frame)
+      let image = snapshot?.url || capture.frame()
+      const visual = /\b(slides?|figures?|charts?|diagrams?|graphs?|screens?)\b|ảnh|biểu đồ|sơ đồ|(?<!mô )(?<!đội )hình/iu.test(question)
+      if (!image && !lesson?.playback_query && visual) {
+        if (capture.supported && lesson?.embeddable !== false && !blocked) image = await capture.start()
+        if (!image) throw 'frame_required'
+      }
+      const at = snapshot ? snapshot.seconds : clock.read() >= 0 ? clock.read() : null
+      if (lastRequest.current?.question !== question || lastRequest.current.seconds !== at || lastRequest.current.frame !== image)
+        lastRequest.current = { question, id: crypto.randomUUID(), seconds: at, frame:image }
+      const { messages } = await studyApi.ask(id, question, language, lastRequest.current.id, at, image,unit)
       setTurns(old => [...old.filter(m => !messages.some(next => next.id === m.id)), ...messages])
+      setDraft('')
       lastRequest.current = null
       setSnapshot(null)
     } catch (e) { setChatError(e); setDraft(question) }
@@ -193,7 +202,7 @@ function LessonView({ id }: { id: string }) {
   return <article className="study-page study-room">
     <nav className="study-crumb"><Link to="/app/study">{lt('Học tập', 'Learning')}</Link><ChevronRight size={14}/>
       {lesson.project_id && <><Link to={'/app/projects/' + lesson.project_id}>{lesson.project_name}</Link><ChevronRight size={14}/></>}{lt('Phiên học', 'Lesson')}</nav>
-    <header className="study-title"><h1>{lesson.title}</h1><div className="study-meta">
+    <header className="study-title"><h1>{lesson.planned_session?.objective || lesson.title}</h1>{lesson.planned_session && <p>{lesson.title}</p>}<div className="study-meta">
       {lesson.author && <span><BookOpen size={16}/>{lesson.author}</span>}
       {!!lesson.duration_seconds && <span><Clock size={16}/>{clockTime(lesson.duration_seconds)}</span>}
       {lesson.language && <span><Captions size={17}/>{lesson.language}</span>}
@@ -229,7 +238,8 @@ function LessonView({ id }: { id: string }) {
           ? source + ' · ' + lt('Đã xử lý ', 'Processed ') + clockTime(lesson.processed_seconds)
           : lt('Đang lấy transcript…', 'Preparing transcript…')}</div>}
         {lesson.status === 'failed' && <div className="study-error" role="alert">{studyError(lesson.error_code, lt)} <button disabled={retrying} onClick={retry}>{lt('Thử lại', 'Retry')}</button></div>}
-        {tab === 'planner' ? <CoursePlanner project={lesson.project_id || undefined} playlist={lesson.playlist_id || undefined}/> : tab === 'transcript' ? <>
+        {tab === 'planner' ? <div className="study-chat-start planner-folder-link"><BookOpen size={22}/><h2>{lt('Giáo án của khóa','Course plan')}</h2>
+          <Link to={lesson.project_id && lesson.course_folder ? folderPath(lesson.project_id) : '/app/study'}>{lt('Mở thư mục để xem và chỉnh giáo án','Open the course folder to view or revise its plan')}</Link></div> : tab === 'transcript' ? <>
           <div className="study-transcript-tools"><label className="study-input"><Search size={16}/><input aria-label={lt('Tìm trong transcript', 'Search transcript')} placeholder={lt('Tìm trong transcript', 'Search transcript')} value={filter} onChange={e => setFilter(e.target.value)}/></label>
             <div className="study-language"><select aria-label={lt('Ngôn ngữ transcript', 'Transcript language')} value={target} onChange={e => setTarget(e.target.value as typeof target)}>
               <option value="vi">Tiếng Việt</option><option value="en">English</option><option value="original">{lt('Nguyên văn', 'Original')}</option>
@@ -251,16 +261,17 @@ function LessonView({ id }: { id: string }) {
           </div>
         </> : <>
           <div ref={chatLog} className="study-discussion" role="log" aria-live="polite">
-            {!turns.length && !pending && <div className="study-chat-start"><MessageSquare size={24}/><h2>{lt('Bạn muốn hiểu rõ phần nào?', 'What would you like to understand?')}</h2><p>{lt('Trợ giảng dùng transcript của bài này và dẫn về đoạn có câu trả lời.', 'The tutor uses this lesson’s transcript and links to the relevant passages.')}</p></div>}
+            {!turns.length && !pending && <div className="study-chat-start"><MessageSquare size={24}/><h2>{lt('Bạn muốn hiểu rõ phần nào?', 'What would you like to understand?')}</h2><p>{lt('Hỏi về lời giảng hoặc slide tại thời điểm đang xem. Trợ giảng có thể đọc hình khi bạn chia sẻ tab hoặc đính kèm ảnh.', 'Ask about the lecture or the slide at the current time. The tutor can read the slide when you share the tab or attach an image.')}</p></div>}
             {turns.map(m => <div key={m.id} className={'study-message ' + m.role}><small>{m.role === 'user' ? lt('Bạn', 'You') : lt('Trợ giảng', 'Tutor')}</small>
               <MarkdownRenderer content={m.content}/>
-              {!!m.citations.length && <div className="study-citations">{m.citations.map(c => <span key={c.index}>{c.seconds == null ? lt('Ảnh đính kèm', 'Attached image') : timestamp(c.seconds, c.kind === 'frame' ? '▣ ' + clockTime(c.seconds) : undefined)}</span>)}</div>}
+              {!!m.citations.length && <div className="study-citations">{m.citations.map(c => <span key={c.index}>{c.seconds == null ? lt('Ảnh đính kèm', 'Attached image') : c.lesson_id && c.lesson_id !== id ? <Link to={'/app/meetings/'+c.lesson_id+'/study?at='+c.seconds}>{lt('Bài trước', 'Previous lecture')} · {clockTime(c.seconds)}</Link> : timestamp(c.seconds, c.kind === 'frame' ? '▣ ' + clockTime(c.seconds) : undefined)}</span>)}</div>}
             </div>)}
-            {pending && <><div className="study-message user"><small>{lt('Bạn', 'You')}</small><p>{pending}</p></div><p className="study-status"><Loader2 size={15} className="study-spin"/>{lt('Đang đọc transcript…', 'Reading transcript…')}</p></>}
+            {pending && <><div className="study-message user"><small>{lt('Bạn', 'You')}</small><p>{pending}</p></div><p className="study-status"><Loader2 size={15} className="study-spin"/>{lt('Đang chuẩn bị ngữ cảnh của đoạn này…', 'Preparing context for this moment…')}</p></>}
             {chatError != null && <p className="study-error" role="alert">{studyError(chatError, lt)}</p>}
           </div>
           <div className="study-question-context">
             {playhead >= 0 && <span>{external ? lt('Đoạn đã chọn', 'Selected passage') : lt('Đang xem', 'Watching')} · {clockTime(playhead)}</span>}
+            {processing && playhead > lesson.processed_seconds + 1 && <span>{lt('Lời chưa tới đây · ASR','Transcript pending here · ASR')} {clockTime(lesson.processed_seconds)}</span>}
             {lesson.playback_query && !snapshot ? <span>{lt('Kèm khung hình video', 'Includes video frame')}</span> : <label className="study-file">{lt('Đính kèm ảnh slide', 'Attach slide image')}<input type="file" accept="image/*" disabled={!!pending} onChange={e => { void attachImage(e.target.files?.[0]); e.target.value = '' }}/></label>}
             {!external && !lesson.playback_query && capture.supported && <button type="button" className="study-select-cue" disabled={capture.starting}
               onClick={() => capture.sharing ? capture.stop() : void capture.start()}>{capture.sharing ? lt('Tắt gửi khung hình', 'Stop sharing frames') : lt('Dùng khung hình từ tab này', 'Use frames from this tab')}</button>}
@@ -269,7 +280,7 @@ function LessonView({ id }: { id: string }) {
             {pictureError && <span role="alert">{lt('Chọn ảnh dưới 16 MiB.', 'Choose an image under 16 MiB.')}</span>}
           </div>
           <form className="study-composer" onSubmit={ask}><input ref={composer} value={draft} maxLength={2000} aria-label={lt('Câu hỏi về bài học', 'Question about this lesson')} placeholder={lt('Hỏi về đoạn này…', 'Ask about this moment…')} onChange={e => setDraft(e.target.value)} disabled={!!pending}/>
-            <button type="submit" aria-label={lt('Gửi câu hỏi', 'Send question')} disabled={(!segments.length && !snapshot && !lesson.playback_query) || !draft.trim() || !!pending}><ArrowUp size={20}/></button></form>
+            <button type="submit" aria-label={lt('Gửi câu hỏi', 'Send question')} disabled={!draft.trim() || !!pending}><ArrowUp size={20}/></button></form>
         </>}
       </section>
     </div>
@@ -278,5 +289,6 @@ function LessonView({ id }: { id: string }) {
 
 export default function StudyLesson() {
   const { meetingId } = useParams()
-  return meetingId ? <LessonView key={meetingId} id={meetingId}/> : null
+  const [params] = useSearchParams()
+  return meetingId ? <LessonView key={meetingId+':'+(params.get('unit') || '')} id={meetingId}/> : null
 }

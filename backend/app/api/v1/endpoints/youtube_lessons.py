@@ -15,7 +15,7 @@ from app.core.security import get_current_user_id
 from app.db.session import get_db
 from app.schemas.meeting import MeetingCreate
 from app.services import lesson_chat, meeting_service, transcript_service, youtube_service
-from app.services import study_media, study_translation, course_agent, study_planner
+from app.services import study_media, study_translation, course_agent, study_planner, course_workspace
 from app.workers.youtube_worker import wake
 
 router = APIRouter()
@@ -31,6 +31,7 @@ class Question(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     language: Literal["vi", "en"] = "vi"
     request_id: UUID | None = None
+    session_id: UUID | None = None
     seconds: float | None = Field(default=None, ge=0, le=86400, allow_inf_nan=False)
     frame: str | None = Field(default=None, max_length=900000, pattern=r"^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$")
 
@@ -69,17 +70,21 @@ def _lesson(db, meeting_id, user):
 @router.post("")
 def import_link(payload: ImportRequest, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
     request = payload.url.strip()
+    _check_project(db,user,payload.project_id)
     if " " in request and "://" not in request and len(request) <= 400:
         try:
             playlist = course_agent.resolve(request)
             course = youtube_service.playlist_page(playlist, payload.page)
         except youtube_service.MediaError as exc:
             raise HTTPException(422, exc.code) from exc
+        project = course_workspace.folder(db,user,playlist,course["title"],payload.project_id)
+        course["project_id"] = project
+        db.commit()
         batch = course
         total = 0
         while True:
             for item in batch["videos"]:
-                opened = _import_video(db, user, payload.project_id, item["video_id"], playlist)
+                opened = _import_video(db, user, project, item["video_id"], playlist)
                 item["meeting_id"] = opened["meeting_id"]
             total += len(batch["videos"])
             if payload.page != 1 or not batch["has_more"]:
@@ -97,10 +102,22 @@ def import_link(payload: ImportRequest, user: str = Depends(get_current_user_id)
         raise HTTPException(422, "invalid_youtube_link")
     if not video:
         try:
-            return youtube_service.playlist_page(playlist, payload.page)
+            page = youtube_service.playlist_page(playlist, payload.page)
+            page["project_id"] = course_workspace.folder(db,user,playlist,page["title"],payload.project_id)
+            db.commit()
+            return page
         except youtube_service.MediaError as exc:
             raise HTTPException(422, exc.code)
-    return _import_video(db, user, payload.project_id, video, playlist)
+    project = payload.project_id
+    if playlist and not course_workspace.binding(db, project):
+        try:
+            course = youtube_service.playlist_page(playlist,1)
+        except youtube_service.MediaError as exc:
+            raise HTTPException(422,exc.code) from exc
+        project = course_workspace.folder(db,user,playlist,course["title"],project)
+    elif playlist and course_workspace.binding(db, project) != playlist:
+        raise HTTPException(409, "course_scope_mismatch")
+    return _import_video(db, user, project, video, playlist)
 
 
 def _check_project(db, user, project):
@@ -140,6 +157,18 @@ def _import_video(db, user, project_id, video, playlist):
     return {"kind": "lesson", "meeting_id": meeting.id}
 
 
+@router.get("/courses")
+def courses(user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    return course_workspace.library(db,user)
+
+
+@router.post("/sessions/{session_id}/open")
+def open_session(session_id: UUID, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    slot = course_workspace.session_context(db,user,session_id)
+    opened = _import_video(db,user,slot["project_id"],slot["video_id"],slot["playlist_id"])
+    return {**opened,"session_id":session_id,"at":slot["details"].get("start")}
+
+
 @router.post("/planner")
 def plan(payload: PlanRequest, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
     _check_project(db, user, payload.project_id)
@@ -167,8 +196,11 @@ def word_timings(meeting_id: UUID, user: str = Depends(get_current_user_id), db:
 
 
 @router.get("/{meeting_id}")
-def get_lesson(meeting_id: UUID, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
+def get_lesson(meeting_id: UUID, user: str = Depends(get_current_user_id), db: Session = Depends(get_db), session_id: UUID | None = None):
     row = _lesson(db, meeting_id, user)
+    row["course_folder"] = bool(course_workspace.binding(db,row["project_id"]))
+    if session_id:
+        row["planned_session"] = course_workspace.session_context(db,user,session_id,row)["details"]
     row["can_attach"] = str(row.pop("organizer_id")) == str(user) and not row["media_id"]
     row["playback_query"] = study_media.playback_params(meeting_id, row["media_id"], user) if row["media_id"] else None
     return row
@@ -270,18 +302,24 @@ def transcript(meeting_id: UUID, after: int = Query(-1, ge=-1), user: str = Depe
 
 
 @router.get("/{meeting_id}/chat")
-def get_chat(meeting_id: UUID, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    _lesson(db, meeting_id, user)
-    return lesson_chat.history(db, meeting_id, user)
+def get_chat(meeting_id: UUID, session_id: UUID | None = None, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    lesson = _lesson(db, meeting_id, user)
+    if session_id:
+        course_workspace.session_context(db,user,session_id,lesson)
+    return lesson_chat.history(db, meeting_id, user, session_id=session_id)
 
 
 @router.post("/{meeting_id}/chat")
 def ask(meeting_id: UUID, payload: Question, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
     lesson = _lesson(db, meeting_id, user)
+    slot = course_workspace.session_context(db,user,payload.session_id,lesson) if payload.session_id else None
     if not payload.question.strip():
         raise HTTPException(422, "empty_question")
     try:
         return lesson_chat.answer(db, meeting_id, user, payload.question.strip(), payload.language, payload.request_id,
-                                  seconds=payload.seconds, frame=payload.frame, media_id=lesson["media_id"])
+                                  seconds=payload.seconds, frame=payload.frame, media_id=lesson["media_id"],
+                                  session_id=payload.session_id, context={"lecture":lesson["title"],"workspace":lesson["project_name"],
+                                  "transcript_processed_seconds":lesson["processed_seconds"],"transcript_status":lesson["status"],
+                                  "study_session":slot["details"] if slot else None})
     except study_media.MediaError as exc:
         raise HTTPException(503, exc.code) from exc

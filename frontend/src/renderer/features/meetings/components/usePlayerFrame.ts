@@ -41,8 +41,13 @@ export function usePlayerFrame() {
       capture.current = video
       track.onended = stop
       await video.play()
+      if (!video.videoWidth || video.readyState < 2) await new Promise<void>((resolve,reject) => {
+        const timeout = window.setTimeout(() => reject(Error('frame_timeout')), 4000)
+        video.addEventListener('loadeddata', () => { clearTimeout(timeout); resolve() }, {once:true})
+      })
       if (!mounted.current) throw Error()
       setSharing(true)
+      return frame()
     } catch {
       stream?.getTracks().forEach(track => track.stop())
       stop()
@@ -51,15 +56,16 @@ export function usePlayerFrame() {
   }
   function frame() {
     const video = capture.current
-    if (!video || !sharing || !video.videoWidth || !video.videoHeight) return undefined
+    if (!video || !video.videoWidth || !video.videoHeight) return undefined
     const canvas = document.createElement('canvas')
-    const scale = Math.min(1, 1024 / Math.max(video.videoWidth, video.videoHeight))
+    const scale = Math.min(1, 1440 / Math.max(video.videoWidth, video.videoHeight))
     canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
     canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
     const ctx = canvas.getContext('2d')
     if (!ctx) return undefined
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL('image/jpeg', 0.78)
+    const jpeg = canvas.toDataURL('image/jpeg', 0.85)
+    return jpeg.length < 900000 ? jpeg : canvas.toDataURL('image/jpeg',0.55)
   }
   return { screen, supported: !!crop && !!navigator.mediaDevices?.getDisplayMedia, sharing, starting, error, start, stop, frame }
 }

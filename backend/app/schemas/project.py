@@ -30,6 +30,7 @@ class ProjectUpdate(BaseModel):
 
 
 class Project(ProjectBase):
+    course_playlist_id: Optional[str] = None
     id: str
     owner_id: Optional[str] = None
     meeting_count: Optional[int] = None

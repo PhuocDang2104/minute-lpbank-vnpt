@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import text
 
 from app.services import course_agent, study_ai, youtube_service as yt
+from app.services import course_workspace as workspace
 from app.services.transcript_service import list_transcript_chunks
 
 
@@ -18,6 +19,8 @@ class Brief(BaseModel):
     per_week: int = Field(ge=1, le=7)
     minutes: int = Field(ge=5, le=240)
     enroll: bool = False
+    total_sessions: int | None = Field(default=None, ge=1, le=60)
+    edit_session: int | None = Field(default=None, ge=1, le=60)
 
 
 class SessionDraft(BaseModel):
@@ -29,6 +32,8 @@ class SessionDraft(BaseModel):
 
 
 def history(db, user, project, playlist=None):
+    if not project or not workspace.binding(db, project):
+        return []
     rows = db.execute(text("""
         SELECT request_id, prompt, result FROM study_plan WHERE user_id=:user
         AND project_id IS NOT DISTINCT FROM CAST(:project AS uuid)
@@ -103,34 +108,48 @@ def sources(db, user, project, videos, minutes):
 def create(db, user, payload, enroll_video):
     key = {"user": user, "id": payload.request_id}
     old = db.execute(text("SELECT prompt,result FROM study_plan WHERE user_id=:user AND request_id=:id"), key).first()
+    bound = workspace.binding(db, payload.project_id)
     if old:
-        if old.prompt != payload.prompt:
+        if old.prompt != payload.prompt or (bound and str(payload.project_id) != old.result.get("project_id")):
             raise HTTPException(409, "question_changed")
         return {"request_id": payload.request_id, "prompt": old.prompt, "result": old.result}
     previous = None
+    earlier_requests = []
     if payload.previous_id:
         previous = db.execute(text("""SELECT result FROM study_plan WHERE request_id=:prev AND user_id=:user
             AND project_id IS NOT DISTINCT FROM CAST(:project AS uuid)"""),
             {"prev": payload.previous_id, "project": payload.project_id, "user": user}).scalar()
         if previous is None:
             raise HTTPException(404, "plan_missing")
+        earlier_requests = [r["prompt"] for r in history(db, user, payload.project_id)]
     db.commit()
     # Extract scope independently of content generation so that time budgets can be enforced in code.
     raw = study_ai.chat("Extract course planning intent. Return JSON keys course (short publisher + title + edition/year "
         "only if named in the NEW request, otherwise empty string), weeks, per_week, minutes (integers), enroll "
         "(true only if explicitly asked to add/import the course). Honor the user's numbers. For a revision inherit "
-        "unspecified schedule values from previous; otherwise default to 4 weeks, 3 sessions/week, 60 minutes.",
-        {"request": payload.prompt, "previous": previous and previous["schedule"]}, tokens=300)
+        "unspecified schedule values from previous; otherwise default to 4 weeks, 3 sessions/week, 60 minutes. "
+        "Return total_sessions equal to the NEW total, applying requested additions/removals to previous_count. "
+        "edit_session is the 1-based session number only for a request limited to changing one existing session, otherwise null.",
+        {"request": payload.prompt, "previous": previous and previous["schedule"], "previous_count":previous and len(previous["sessions"])}, tokens=300)
     try:
         brief = Brief.model_validate(raw)
     except ValidationError as exc:
         raise HTTPException(422, "plan_schedule") from exc
-    count = brief.weeks * brief.per_week
+    count = brief.total_sessions or brief.weeks * brief.per_week
+    if previous and brief.edit_session:
+        count = len(previous["sessions"])
+        if brief.edit_session > count:
+            raise HTTPException(422,"plan_schedule")
     if count > 60:
         raise HTTPException(422, "plan_schedule")
     playlist = explicit_playlist(payload.prompt)
     if not playlist:
-        playlist = course_agent.resolve(brief.course) if brief.course.strip() else payload.playlist_id or (previous and previous["playlist_id"])
+        course_name = brief.course.strip()
+        # A revision may name CS231n without repeating the edition already bound to this folder.
+        same_series = bound in ("PL3FW7Lu3i5JvHM8ljYj-zLfQRF3EO8sYv","PLoROMvodv4rOmsNzYBMe0gJY2XS8AQg16") and re.search(r"cs\s*231n", course_name, re.I) and not re.search(r"\b20\d\d\b", course_name)
+        playlist = course_agent.resolve(course_name) if course_name and not same_series else payload.playlist_id or bound or (previous and previous["playlist_id"])
+    if bound and playlist != bound:
+        raise HTTPException(409, "course_scope_mismatch")
     if not playlist:
         raise HTTPException(422, "plan_course_required")
     course = yt.playlist_page(playlist, 1)
@@ -140,15 +159,27 @@ def create(db, user, payload, enroll_video):
         videos.extend(page["videos"])
     if not videos:
         raise HTTPException(422, "course_not_found")
+    project = workspace.folder(db,user,playlist,course["title"],payload.project_id)
+    latest_sql = text("SELECT request_id FROM study_plan WHERE project_id=:p AND user_id=:u ORDER BY created_at DESC LIMIT 1")
+    expected = {"p":project,"u":user}
+    latest = db.execute(latest_sql, expected).scalar()
+    if latest and latest != payload.previous_id:
+        raise HTTPException(409, {"code":"plan_changed","project_id":project})
     if brief.enroll:
         for video in videos:
-            enroll_video(db, user, payload.project_id, video["video_id"], playlist)
-    library = sources(db, user, payload.project_id, videos, brief.minutes)
+            enroll_video(db, user, project, video["video_id"], playlist)
+    library = sources(db, user, project, videos, brief.minutes)
     db.commit()
-    schedule = {"weeks": brief.weeks, "per_week": brief.per_week, "minutes": brief.minutes}
+    schedule = {"weeks": math.ceil(count/brief.per_week), "per_week": brief.per_week, "minutes": brief.minutes}
     sessions = []
-    for offset in range(0, count, 12):
-        length = min(12, count-offset)
+    stop = count
+    if previous and brief.edit_session:
+        sessions = list(previous["sessions"][:brief.edit_session-1])
+        stop = brief.edit_session
+    elif previous and count != len(previous["sessions"]) and previous["schedule"]["minutes"] == brief.minutes:
+        sessions = list(previous["sessions"][:count])
+    for offset in range(len(sessions), stop, 12):
+        length = min(12, stop-offset)
         candidates = library
         if len(library) > 24:
             ordered = list(library)
@@ -164,6 +195,7 @@ def create(db, user, payload, enroll_video):
             "Use previous plan for follow-up requests.",
             {"request": payload.prompt, "schedule": schedule, "first_session": offset+1, "batch_size": length,
              "course": course["title"], "videos": candidates, "earlier_sessions": [s["objective"] for s in sessions],
+             "prior_requests_in_this_folder": earlier_requests,
              "previous": previous["sessions"] if previous and previous["playlist_id"] == playlist else None}, tokens=6000)
         drafts = response.get("sessions") if isinstance(response, dict) else None
         if not isinstance(drafts, list) or len(drafts) != length:
@@ -180,11 +212,20 @@ def create(db, user, payload, enroll_video):
             sessions.append({"video_id": s.video, "title": item["title"], "objective": s.objective, "exercise": s.exercise,
                              "check": s.check, "start": clip and clip["start"], "end": clip and clip["end"],
                              "watch_minutes": watch, "practice_minutes": brief.minutes-watch})
+    if previous and brief.edit_session:
+        sessions.extend(previous["sessions"][brief.edit_session:])
     result = {"title": course["title"], "playlist_id": playlist, "schedule": schedule, "sessions": sessions,
               "evidence_count": sum(bool(item["clips"]) for item in library.values()), "lesson_count": len(library)}
+    db.execute(text("SELECT id FROM project WHERE id=:p FOR UPDATE"), expected)
+    same = db.execute(text("SELECT prompt,result FROM study_plan WHERE user_id=:user AND request_id=:id"),key).first()
+    if same and same.prompt == payload.prompt and same.result.get("project_id") == project:
+        return {"request_id":payload.request_id,"prompt":same.prompt,"result":same.result}
+    if same or db.execute(latest_sql,expected).scalar() != payload.previous_id:
+        raise HTTPException(409, {"code":"plan_changed","project_id":project})
+    workspace.sync_sessions(db,user,project,result)
     db.execute(text("""INSERT INTO study_plan(user_id,request_id,project_id,playlist_id,prompt,result)
         VALUES (:user,:id,:project,:playlist,:prompt,CAST(:result AS jsonb)) ON CONFLICT DO NOTHING"""),
-        {**key, "project": payload.project_id, "playlist": playlist, "prompt": payload.prompt, "result": json.dumps(result)})
+        {**key, "project": project, "playlist": playlist, "prompt": payload.prompt, "result": json.dumps(result)})
     db.commit()
     saved = db.execute(text("SELECT prompt,result FROM study_plan WHERE user_id=:user AND request_id=:id"), key).one()
     if saved.prompt != payload.prompt:
