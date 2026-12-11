@@ -50,6 +50,7 @@ export interface PlanTurn {
   request_id: string; prompt: string
   result: { title: string; project_id: string; playlist_id: string; schedule: { weeks: number; per_week: number; minutes: number };
     assumptions?: string[]; stages?: string[]; sources?: {playlist_id: string; title: string; channel?: string}[]
+    milestones?: {stage:string; skill:string; pass_check:string}[]
     evidence_count: number; lesson_count: number; sessions: PlannedSession[] }
 }
 export interface PlanClarification { kind:'clarification'; request_id:string; prompt:string; question:string }

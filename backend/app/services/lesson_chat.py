@@ -127,6 +127,8 @@ def answer(db, meeting_id, user_id, question, language, request_id=None, *, seco
         "Write math with $...$ inline and $$ on separate lines around display equations, without code fences or raw HTML. "
         "For mathematical frames, read visible notation first; preserve primes, subscripts, superscripts, partials and layer indices exactly. "
         "Define the symbols, relate each expression to what changes on screen, then distinguish a derived expression or illustrative example from what is actually visible. "
+        "When the current question involves a calculation or derivative, work a useful step (for example substitute, factor, or apply the chain rule) "
+        "within this answer. Start with the subject itself. End after the explanation or self-check. "
         "Do not replace mathematical notation with phonetic transcripts like 'del W' or invent illegible terms. "
         "Ground facts in the transcript and the supplied frame. For questions about this moment or slide, "
         "focus on near_playhead and the actual frame. Never claim to see a frame when absent. Set used_frame true "

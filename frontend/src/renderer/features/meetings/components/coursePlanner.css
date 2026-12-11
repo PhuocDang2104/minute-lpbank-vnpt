@@ -1,3 +1,7 @@
+.planner-milestones ol { padding-left: 1.35rem; }
+.planner-milestones li { padding: .3rem 0 .55rem .25rem; }
+.planner-milestones li::marker { font-weight: 700; color: var(--study-purple, #513abb); }
+.planner-milestones li p { margin: .15rem 0; }
 .planner-modes { display:flex; gap:8px; padding:8px 14px; border-bottom:1px solid var(--border-subtle,#dedbe5); }
 .planner-modes button, .planner-example { background:transparent; border:1px solid var(--border-subtle,#c6bfce); border-radius:7px; color:inherit; padding:6px 9px; cursor:pointer; }
 .planner-modes button[aria-pressed=true] { background:#513abb; color:white; }

@@ -44,6 +44,7 @@ def test_indirect_toeic_request_builds_grounded_course(study):
     prompt = "Tôi muốn tìm hiểu lộ trình tự học TOEIC tại nhà (chi tiết từng level)."
     result = study("/planner", prompt=prompt, request_id=nonce, language="en")["result"]
     assert result["roadmap"] and len(result["stages"])>=2
+    assert len(result["milestones"])>=2 and all(x["skill"] and x["pass_check"] for x in result["milestones"])
     assert "toeic" in result["title"].lower()
     sources = {source["playlist_id"] for source in result["sources"]}
     assert sources and all(re.fullmatch(r"PL[\w-]+", pid) for pid in sources)

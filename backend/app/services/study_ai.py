@@ -35,9 +35,13 @@ def _request(endpoint, **kwargs):
             time.sleep(2 ** attempt)
 
 
-def chat(instructions, data, *, frame=None, tokens=1600):
+def plan(instructions, data, *, tokens):
+    return chat(instructions,data,tokens=tokens,model=os.getenv("STUDY_PLANNER_MODEL", "gpt-5.4-mini"))
+
+
+def chat(instructions, data, *, frame=None, tokens=1600, model=None):
     content = [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]
-    model = os.getenv("STUDY_CHAT_MODEL", "gpt-4o-mini")
+    model = model or os.getenv("STUDY_CHAT_MODEL", "gpt-4o-mini")
     if frame:
         model = os.getenv("STUDY_VISION_MODEL", "gpt-5.4-mini")
         content.append({"type": "image_url", "image_url": {"url": frame, "detail": "high"}})

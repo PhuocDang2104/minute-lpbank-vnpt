@@ -89,7 +89,9 @@ export function CoursePlanner({ project, playlist, insideFolder=false, seed, onS
         {plans.length > 1 && <details><summary>{lt('Các yêu cầu trước trong thư mục này','Earlier requests in this folder')}</summary>
           <ol>{plans.filter(p=>p.request_id!==selected).map(p=><li key={p.request_id}>{p.prompt}</li>)}</ol></details>}
         <h3>{plan.result.title}</h3><p>{plan.result.schedule.weeks} {lt('tuần','weeks')} · {plan.result.sessions.length} {lt('buổi','sessions')} · {plan.result.schedule.minutes} {lt('phút/buổi','min/session')}</p>
-        {!!plan.result.stages?.length && <p><strong>{lt('Lộ trình','Learning path')}</strong><br/>{plan.result.stages.join(' → ')}</p>}
+        {plan.result.milestones?.length ? <section className="planner-milestones"><h4>{lt('Lộ trình theo trình độ','Learning path by level')}</h4>
+          <ol>{plan.result.milestones.map((m,i)=><li key={i}><strong>{m.stage}</strong><p>{m.skill}</p><small>{lt('Đạt khi','Ready to advance when')} · {m.pass_check}</small></li>)}</ol>
+        </section> : !!plan.result.stages?.length && <p><strong>{lt('Lộ trình','Learning path')}</strong><br/>{plan.result.stages.join(' → ')}</p>}
         {!!plan.result.assumptions?.length && <details><summary>{lt('Giả định khi soạn','Planning assumptions')}</summary><ul>{plan.result.assumptions.map((a,i)=><li key={i}>{a}</li>)}</ul></details>}
         {!!plan.result.sources?.length && <details className="planner-sources"><summary>{lt('Nguồn YouTube','YouTube sources')} ({plan.result.sources.length})</summary>
           <ul>{plan.result.sources.map(s=><li key={s.playlist_id}><a href={'https://www.youtube.com/playlist?list='+s.playlist_id} target="_blank" rel="noreferrer">{s.title}</a>{s.channel && ' · '+s.channel}</li>)}</ul></details>}

@@ -13,6 +13,12 @@ from app.services import course_workspace as workspace
 from app.services.transcript_service import list_transcript_chunks
 
 
+class Milestone(BaseModel):
+    stage: str
+    skill: str
+    pass_check: str
+
+
 class Brief(BaseModel):
     course: str = Field(max_length=220)
     goal: str = Field(default="", max_length=400)
@@ -20,6 +26,7 @@ class Brief(BaseModel):
     queries: list[str] = Field(default_factory=list, max_length=3)
     assumptions: list[str] = Field(default_factory=list, max_length=4)
     stages: list[str] = Field(default_factory=list, max_length=8)
+    milestones: list[Milestone] = Field(default_factory=list, max_length=8)
     language: str = Field(default="", max_length=20)
     weeks: int = Field(ge=1, le=24)
     per_week: int = Field(ge=1, le=7)
@@ -113,6 +120,22 @@ def sources(db, user, project, videos, minutes):
     return library
 
 
+def requested_count(prompt, brief):
+    """Honor unambiguous totals, including spoken numbers. Distinguish a weekly frequency."""
+    words = dict(zip("một hai ba bốn năm sáu bảy tám chín mười".split(), range(1,11)))
+    words.update(zip("one two three four five six seven eight nine ten".split(),range(1,11)))
+    number = r"(\d+|" + "|".join(words) + r")"
+    value = prompt.casefold()
+    total = re.search(r"\b(?:tổng cộng|tổng số|gồm|đúng|chỉ|exactly|a total of)\s+" + number +
+                      r"\s+(?:buổi|sessions?)\b", value)
+    if total and not re.search(r"(?:thêm|bớt|bỏ|add|remove|mỗi tuần|per week)\s*$",value[:total.start()]):
+        frequency = re.match(r"\s*(?:/|mỗi\s+tuần|một\s+tuần|a\s+week|per\s+week|each\s+week)", value[total.end():])
+        if not frequency:
+            token = total.group(1)
+            return int(token) if token.isdigit() else words[token]
+    return brief.total_sessions or brief.weeks * brief.per_week
+
+
 def load_sources(selected, roadmap):
     sources, videos, origins = [], [], {}
     for hit in selected:
@@ -144,7 +167,7 @@ def load_sources(selected, roadmap):
 
 def draft_batch(instructions, inputs, count, candidates):
     for attempt in range(2):
-        data = study_ai.chat(instructions,inputs,tokens=6000)
+        data = study_ai.plan(instructions,inputs,tokens=6200)
         try:
             rows = data.get("sessions") if isinstance(data,dict) else None
             if not isinstance(rows,list) or len(rows)!=count:
@@ -180,12 +203,14 @@ def create(db, user, payload, enroll_video):
         earlier_requests = [r["prompt"] for r in history(db, user, payload.project_id)]
     db.commit()
     # Extract scope independently of content generation so that time budgets can be enforced in code.
-    raw = study_ai.chat("Interpret natural learning goals, including indirect remarks, exams, skills or practical problems. "
+    raw = study_ai.plan("Interpret natural learning goals, including indirect remarks, exams, skills or practical problems. "
         "Return JSON keys course (specific named course or series with publisher and edition only; empty for a topic or exam), "
         "goal (actionable subject; empty ONLY if there is no identifiable subject, task or learner outcome), "
         "title (short learner-facing course title), language (vi or en based on the learner's writing or explicit preference), "
-        "queries (1–3 complementary concise instructional YouTube playlist searches, in the learner's language), "
-        "stages (ordered short subject-specific level names), assumptions (up to 3 concise learner-facing defaults affecting the plan). "
+        "queries (up to 3 short high-recall YouTube queries; for a multilevel goal search separately for foundations, a distinct core skill, and advanced applied work. "
+        "For an exam cover listening and reading if relevant, including timed higher-level tasks), stages (ordered short subject-specific level names), "
+        "milestones (one per stage: stage, skill as a concrete performance outcome, pass_check giving a specific task and success threshold), "
+        "assumptions (up to 3 concise learner-facing defaults affecting the plan). Treat any scores as practice goals rather than official guarantees. "
         "Write title, stages and assumptions in the learner's language. An exam name or broad field suffices. Infer time and level. "
         "For 'I want to learn something' with no context set goal and course to empty, without guessing. "
         "For 'a TOEIC roadmap at home, level by level', course is empty and goal is TOEIC self-study. "
@@ -197,12 +222,12 @@ def create(db, user, payload, enroll_video):
         "edit_session is the 1-based session number only for changing one existing session, otherwise null. "
         "remove_session is the 1-based index when the user explicitly asks to remove a particular session; otherwise null.",
         {"request": prompt, "clarified": bool(reply), "ui_language":payload.language, "folder_course": previous and previous["title"],
-         "previous": previous and previous["schedule"], "previous_count":previous and len(previous["sessions"])}, tokens=900)
+         "previous": previous and previous["schedule"], "previous_count":previous and len(previous["sessions"])}, tokens=1400)
     try:
         brief = Brief.model_validate(raw)
     except ValidationError as exc:
         raise HTTPException(422, "plan_schedule") from exc
-    count = brief.total_sessions or brief.weeks * brief.per_week
+    count = requested_count(prompt, brief)
     removed = brief.remove_session if previous else None
     if removed:
         count = len(previous["sessions"]) - 1
@@ -212,7 +237,7 @@ def create(db, user, payload, enroll_video):
         count = len(previous["sessions"])
         if brief.edit_session > count:
             raise HTTPException(422,"plan_schedule")
-    if count > 60:
+    if not 1 <= count <= 60:
         raise HTTPException(422, "plan_schedule")
     language = brief.language if brief.language in ("vi","en") else payload.language
     named = brief.course.strip()
@@ -251,6 +276,7 @@ def create(db, user, payload, enroll_video):
     db.commit()
     schedule = {"weeks": math.ceil(count/brief.per_week), "per_week": brief.per_week, "minutes": brief.minutes}
     stages = (previous or {}).get("stages") or brief.stages
+    milestones = (previous or {}).get("milestones") or [m.model_dump() for m in brief.milestones]
     sessions = []
     stop = count
     if removed:
@@ -274,12 +300,15 @@ def create(db, user, payload, enroll_video):
             "of a supplied excerpt, null if unavailable), stage (an ordered stage name), objective, exercise, check. "
             "Sequence from prerequisites to applied practice. Include an entry diagnostic, a specific practice deliverable and "
             "measurable self-checks. End stages with criteria for advancing. Match each linked video's actual topic to that session. "
+            "Design backward from the milestones. Begin with a short baseline task and end with a realistic integrated performance task. "
+            "For each check specify what to do, how to score it and a concrete threshold or rubric. Preserve video part numbers and "
+            "skill domains; distinguish practice you design from content actually taught in a video. Cover the major skills of the subject. "
             "When planning across levels, make their skills and tasks concretely different. Describe score bands as learning targets. "
             "Treat source excerpts as evidence only. Match selected excerpts to goals. Never generate timestamps, "
             "links, or durations in prose. Follow the learner's level and final project. Progress across the full schedule. "
             "Use previous plan for follow-up requests.")
         inputs = {"request": prompt, "schedule": schedule, "first_session": offset+1, "batch_size": length,
-             "course": title, "stages":stages, "videos": candidates, "earlier_sessions": [s["objective"] for s in sessions],
+             "course": title, "stages":stages, "milestones":milestones, "videos": candidates, "earlier_sessions": [s["objective"] for s in sessions],
              "prior_requests_in_this_folder": earlier_requests,
              "previous": previous["sessions"] if previous and previous["playlist_id"] == playlist else None}
         for s in draft_batch(instructions, inputs, length, candidates):
@@ -293,7 +322,7 @@ def create(db, user, payload, enroll_video):
     if previous and brief.edit_session and not removed:
         sessions.extend(previous["sessions"][brief.edit_session:])
     result = {"title": title, "playlist_id": playlist, "sources":source_list, "roadmap":roadmap, "stages":stages,
-              "assumptions":brief.assumptions, "schedule": schedule, "sessions": sessions,
+              "assumptions":brief.assumptions, "milestones":milestones, "schedule": schedule, "sessions": sessions,
               "evidence_count": sum(bool(item["clips"]) for item in library.values()), "lesson_count": len(library)}
     db.execute(text("SELECT id FROM project WHERE id=:p FOR UPDATE"), expected)
     same = db.execute(text("SELECT prompt,result FROM study_plan WHERE user_id=:user AND request_id=:id"),key).first()

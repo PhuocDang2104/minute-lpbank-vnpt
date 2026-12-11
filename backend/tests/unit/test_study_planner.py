@@ -1,6 +1,7 @@
 from app.services import course_agent
 from app.services.lesson_chat import _thread, needs_frame
 from app.services.study_planner import explicit_playlist, clips_for
+from app.services.study_planner import Brief, requested_count
 
 
 def test_prompt_picks_exact_stanford_edition_and_markdown_url():
@@ -27,6 +28,13 @@ def test_chat_follows_the_session_and_is_private_to_its_learner():
     assert thread != _thread("lecture", "learner", "another-slot")
     assert thread != _thread("lecture", "someone-else", "slot")
     assert thread != _thread("lecture", "learner")
+
+
+def test_spoken_total_is_distinct_from_frequency_or_addition():
+    brief = Brief(course="",weeks=4,per_week=2,minutes=45,total_sessions=8)
+    assert requested_count("đúng hai buổi trong một tuần",brief)==2
+    assert requested_count("chỉ hai buổi mỗi tuần",brief)==8
+    assert requested_count("thêm đúng hai buổi",brief)==8
 
 
 def test_slide_question_needs_frame_but_model_question_can_use_transcript():
