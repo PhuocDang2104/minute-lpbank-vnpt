@@ -25,6 +25,7 @@ _archive/
 # Backend virtual environment
 backend/venv/
 backend/.venv/
+backend/.venv_test/
 backend/*.egg-info/
 
 # Node / Electron / Vite

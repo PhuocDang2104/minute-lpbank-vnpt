@@ -12,10 +12,8 @@ export const CHAT_MODEL_OPTIONS: Record<LlmProvider, LlmModelOption[]> = {
     { value: 'gemini-1.5-flash-8b', label: 'Gemini 1.5 Flash 8B' },
   ],
   groq: [
-    { value: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B Versatile' },
-    { value: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B Instant' },
-    { value: 'meta-llama/llama-4-scout-17b-16e-instruct', label: 'Llama 4 Scout 17B (Groq)' },
-    { value: 'mixtral-8x7b-32768', label: 'Mixtral 8x7B 32K' },
+    { value: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B' },
+    { value: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B' },
   ],
 }
 

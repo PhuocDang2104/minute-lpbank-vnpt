@@ -11,7 +11,9 @@ services:
       - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./postgres/init:/docker-entrypoint-initdb.d
+      - ./postgres/init:/minute-init:ro
+      - ./postgres/bootstrap.sql:/docker-entrypoint-initdb.d/01-minute.sql:ro
+      - ./postgres/init/04_seed_supabase.sql:/docker-entrypoint-initdb.d/02-demo.sql:ro
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U minute" ]
       interval: 10s

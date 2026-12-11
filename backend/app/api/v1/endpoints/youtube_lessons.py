@@ -25,6 +25,7 @@ class ImportRequest(BaseModel):
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     language: Literal["vi", "en"] = "vi"
+    request_id: UUID | None = None
 
 
 def _lesson(db, meeting_id, user):
@@ -121,4 +122,4 @@ def ask(meeting_id: UUID, payload: Question, user: str = Depends(get_current_use
     _lesson(db, meeting_id, user)
     if not payload.question.strip():
         raise HTTPException(422, "empty_question")
-    return lesson_chat.answer(db, meeting_id, user, payload.question.strip(), payload.language)
+    return lesson_chat.answer(db, meeting_id, user, payload.question.strip(), payload.language, payload.request_id)

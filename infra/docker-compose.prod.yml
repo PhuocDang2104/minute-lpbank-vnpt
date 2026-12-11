@@ -11,7 +11,8 @@ services:
       POSTGRES_DB: minute
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./postgres/init:/docker-entrypoint-initdb.d
+      - ./postgres/init:/minute-init:ro
+      - ./postgres/bootstrap.sql:/docker-entrypoint-initdb.d/01-minute.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U minute -d minute"]
       interval: 10s
@@ -60,7 +61,7 @@ services:
       GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-2.5-flash-lite}
       GEMINI_VISION_API_KEY: ${GEMINI_VISION_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
-      LLM_GROQ_CHAT_MODEL: ${LLM_GROQ_CHAT_MODEL:-meta-llama/llama-4-scout-17b-16e-instruct}
+      LLM_GROQ_CHAT_MODEL: ${LLM_GROQ_CHAT_MODEL:-openai/gpt-oss-20b}
       LLM_GROQ_VISION_MODEL: ${LLM_GROQ_VISION_MODEL:-meta-llama/llama-4-scout-17b-16e-instruct}
       LLM_GROQ_MODEL: ${LLM_GROQ_MODEL:-}
       GROQ_MODEL: ${GROQ_MODEL:-}

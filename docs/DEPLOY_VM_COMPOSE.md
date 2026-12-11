@@ -53,7 +53,7 @@ SUPABASE_S3_SECRET_KEY=...
 
 ## 3) Start app stack (postgres + asr + backend)
 
-For an existing Minute database, apply the additive YouTube lesson migration once before starting the new backend. Fresh databases run it through the existing init mount.
+For an existing Minute database, apply the additive YouTube lesson migration once before starting the new backend. Fresh databases run the migrations through `infra/postgres/bootstrap.sql`. Local Compose also loads the demo workspace after the schema is ready.
 
 ```bash
 cd /opt/minute/minute/infra
@@ -61,6 +61,16 @@ docker exec -i minute_db psql -v ON_ERROR_STOP=1 -U minute -d minute < postgres/
 ```
 
 The production backend now stores local uploads in the `uploads` volume. On a first upgrade from a container with local uploads, copy `/app/uploaded_files` out of the old container before recreation and copy its contents into the new container afterward. On the VNPT VM, set `MINUTE_BUILD_NETWORK=host` in the Compose environment so image builds can reach the Debian mirrors.
+
+On the deployed VNPT VM, Compose uses Buildx Bake. Build from the repository root to include the backend context, then roll out the selected service. The active environment file on this VM is `infra/.env`.
+
+```bash
+cd /opt/minute/minute
+docker compose --env-file infra/.env -f infra/docker-compose.prod.yml build --print backend | docker buildx bake --allow=network.host --load -f - backend
+docker compose --env-file infra/.env -f infra/docker-compose.prod.yml up -d --no-build --no-deps backend
+```
+
+For a standard VM with working Docker bridge DNS, the complete stack starts with the following commands.
 
 ```bash
 cd infra

@@ -36,8 +36,8 @@ export const studyApi = {
   get: (id: string) => api.get<Lesson>(root + '/' + id),
   transcript: (id: string, after = -1) => api.get<Segment[]>(root + '/' + id + '/transcript', { after }),
   history: (id: string) => api.get<Turn[]>(root + '/' + id + '/chat'),
-  ask: (id: string, question: string, language: string) =>
-    api.post<{ messages: Turn[] }>(root + '/' + id + '/chat', { question, language }),
+  ask: (id: string, question: string, language: string, requestId: string) =>
+    api.post<{ messages: Turn[] }>(root + '/' + id + '/chat', { question, language, request_id: requestId }),
   retry: (id: string) => api.post<Lesson>(root + '/' + id + '/retry'),
 }
 

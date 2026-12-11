@@ -4,7 +4,7 @@ import math
 import re
 from collections import Counter
 from datetime import datetime, timezone
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -51,7 +51,25 @@ def _evidence(chunks, question, previous, config):
     return [chunks[i] for i in sorted(selected)]
 
 
-def answer(db, meeting_id, user_id, question, language):
+def _saved_turn(db, thread, ids):
+    rows = db.execute(text("""
+        SELECT id::text, role, content, citations FROM chat_message
+        WHERE session_id=:thread AND id IN (:user,:assistant)
+        ORDER BY CASE role WHEN 'user' THEN 0 ELSE 1 END
+    """), {"thread": thread, **ids}).mappings()
+    return [dict(row) for row in rows]
+
+
+def answer(db, meeting_id, user_id, question, language, request_id=None):
+    thread = _thread(meeting_id, user_id)
+    nonce = request_id or uuid4()
+    ids = {role: str(uuid5(UUID(thread), f"{nonce}:{role}")) for role in ("user", "assistant")}
+    if request_id:
+        saved = _saved_turn(db, thread, ids)
+        if saved:
+            if saved[0]["content"] != question:
+                raise HTTPException(409, "question_changed")
+            return {"messages": saved}
     chunks = list_transcript_chunks(db, str(meeting_id), limit=50000).chunks
     if not chunks:
         raise HTTPException(409, "transcript_pending")
@@ -92,18 +110,16 @@ def answer(db, meeting_id, user_id, question, language):
     elif result.get("answerable") is not True or not isinstance(content, str) or not content.strip() or not citations:
         raise HTTPException(503, "tutor_unavailable")
 
-    thread = _thread(meeting_id, user_id)
     db.execute(text("""
         INSERT INTO chat_session (id, meeting_id, user_id) VALUES (:id,:meeting,:user)
         ON CONFLICT (id) DO NOTHING
     """), {"id": thread, "meeting": meeting_id, "user": user_id})
-    messages = []
     for role, value, refs in (("user", question, []), ("assistant", content.strip(), citations)):
-        item = {"id": str(uuid4()), "role": role, "content": value, "citations": refs}
         db.execute(text("""
             INSERT INTO chat_message (id,session_id,role,content,citations,created_at)
             VALUES (:id,:thread,:role,:content,CAST(:refs AS jsonb),:created)
-        """), {**item, "thread": thread, "refs": json.dumps(refs), "created": datetime.now(timezone.utc)})
-        messages.append(item)
+            ON CONFLICT (id) DO NOTHING
+        """), {"id": ids[role], "role": role, "content": value, "thread": thread,
+               "refs": json.dumps(refs), "created": datetime.now(timezone.utc)})
     db.commit()
-    return {"messages": messages}
+    return {"messages": _saved_turn(db, thread, ids)}

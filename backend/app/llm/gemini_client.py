@@ -342,6 +342,7 @@ def _is_model_not_found_error(exc: Exception) -> bool:
         ("model" in raw and "not found" in raw)
         or ("unknown model" in raw)
         or ("invalid model" in raw)
+        or ("model_decommissioned" in raw)
         or ("does not exist" in raw and "model" in raw)
     )
 
@@ -351,9 +352,8 @@ def _groq_model_candidates(model_name: str) -> List[str]:
     for name in (
         model_name,
         settings.llm_groq_chat_model,
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
-        "mixtral-8x7b-32768",
+        "openai/gpt-oss-20b",
+        "openai/gpt-oss-120b",
     ):
         normalized = (name or "").strip()
         if normalized and normalized not in candidates:

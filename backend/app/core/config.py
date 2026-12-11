@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     # - LLM_GROQ_MODEL (older)
     # - GROQ_MODEL (legacy)
     llm_groq_chat_model: str = Field(
-        default='meta-llama/llama-4-scout-17b-16e-instruct',
+        default='openai/gpt-oss-20b',
         validation_alias=AliasChoices('LLM_GROQ_CHAT_MODEL', 'LLM_GROQ_MODEL', 'GROQ_MODEL'),
     )
     # Optional future-proof setting if vision inference is moved to Groq.

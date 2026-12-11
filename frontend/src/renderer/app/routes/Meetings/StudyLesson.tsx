@@ -25,6 +25,7 @@ function LessonView({ id }: { id: string }) {
   const player = useRef<LessonPlayback>(null)
   const chatLog = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLInputElement>(null)
+  const lastRequest = useRef<{ question: string; id: string } | null>(null)
   const onPlayerError = useCallback(() => setBlocked(true), [])
 
   useEffect(() => {
@@ -69,12 +70,14 @@ function LessonView({ id }: { id: string }) {
     event.preventDefault()
     const question = draft.trim()
     if (!question || pending) return
+    if (lastRequest.current?.question !== question) lastRequest.current = { question, id: crypto.randomUUID() }
     setPending(question)
     setDraft('')
     setChatError(null)
     try {
-      const { messages } = await studyApi.ask(id, question, language)
-      setTurns(old => [...old, ...messages])
+      const { messages } = await studyApi.ask(id, question, language, lastRequest.current.id)
+      setTurns(old => [...old.filter(m => !messages.some(next => next.id === m.id)), ...messages])
+      lastRequest.current = null
     } catch (e) { setChatError(e); setDraft(question) }
     finally { setPending(''); composer.current?.focus() }
   }

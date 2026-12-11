@@ -1,3 +1,5 @@
+ALTER TABLE user_account ADD COLUMN IF NOT EXISTS preferences jsonb NOT NULL DEFAULT '{}'::jsonb;
+
 CREATE TABLE IF NOT EXISTS youtube_lesson (
     meeting_id uuid PRIMARY KEY REFERENCES meeting(id) ON DELETE CASCADE,
     video_id varchar(11) NOT NULL,

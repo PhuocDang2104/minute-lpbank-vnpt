@@ -30,11 +30,11 @@ ALTER TABLE transcript_chunk
     ADD COLUMN IF NOT EXISTS speaker_user_id UUID,
     ADD COLUMN IF NOT EXISTS language TEXT;
 
-UPDATE transcript_chunk
+UPDATE transcript_chunk AS tc
 SET
-    start_time = COALESCE(start_time, time_start),
-    end_time = COALESCE(end_time, time_end),
-    language = COALESCE(language, lang, 'vi')
+    start_time = COALESCE(start_time, (to_jsonb(tc)->>'time_start')::double precision),
+    end_time = COALESCE(end_time, (to_jsonb(tc)->>'time_end')::double precision),
+    language = COALESCE(language, to_jsonb(tc)->>'lang', 'vi')
 WHERE
     start_time IS NULL
     OR end_time IS NULL
