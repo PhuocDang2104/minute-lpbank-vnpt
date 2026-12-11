@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { Outlet, useLocation, useMatch } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import Topbar from './Topbar'
 import ChatSidebar from './ChatSidebar'
+import { useLocaleText } from '../../i18n/useLocaleText'
 
 const MOBILE_SIDEBAR_QUERY = '(max-width: 900px)'
 
 const AppShell = () => {
   const location = useLocation()
+  const { lt } = useLocaleText()
   const lesson = useMatch('/app/meetings/:meetingId/study')
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false)
 
@@ -71,7 +73,9 @@ const AppShell = () => {
           isMobileSidebarOpen={isMobileSidebarOpen}
         />
         <main className="app-shell__content">
-          <Outlet />
+          <Suspense fallback={<div className="spinner" role="status" aria-label={lt('Đang tải', 'Loading')} />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
       {!lesson && <ChatSidebar />}

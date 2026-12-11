@@ -1,33 +1,32 @@
 import { createHashRouter } from 'react-router-dom'
-import { lazy, Suspense } from 'react'
+import { lazy } from 'react'
 import AppShell from '../layout/AppShell'
-import Dashboard from '../routes/Dashboard'
-import Calendar from '../routes/Calendar'
-import Meetings from '../routes/Meetings'
-import MeetingIn from '../routes/Meetings/MeetingIn'
-import MeetingPost from '../routes/Meetings/MeetingPost'
-import MeetingDock from '../routes/Meetings/MeetingDock'
-import MeetingCapture from '../routes/Meetings/MeetingCapture'
-import KnowledgeHub from '../routes/KnowledgeHub'
-import Projects from '../routes/Projects'
-import ProjectDetail from '../routes/Projects/ProjectDetail'
-import Tasks from '../routes/Tasks'
-import Settings from '../routes/Settings'
 import About from '../routes/About'
 import Roadmap from '../routes/Roadmap'
 import Pricing from '../routes/Pricing'
 import MeetingLayout from '../layout/MeetingLayout'
-import { MeetingDetail } from '../../features/meetings/components/MeetingDetail'
 import Landing from '../routes/Landing'
-import AdminConsole from '../routes/AdminConsole'
-import TemplateManagement from '../routes/TemplateManagement'
 import Login from '../routes/Login'
 import Register from '../routes/Register'
 import { RequireAuth } from '../../context/AuthContext'
 
+const Dashboard = lazy(() => import('../routes/Dashboard'))
+const Calendar = lazy(() => import('../routes/Calendar'))
+const Meetings = lazy(() => import('../routes/Meetings'))
+const MeetingIn = lazy(() => import('../routes/Meetings/MeetingIn'))
+const MeetingPost = lazy(() => import('../routes/Meetings/MeetingPost'))
+const MeetingDock = lazy(() => import('../routes/Meetings/MeetingDock'))
+const MeetingCapture = lazy(() => import('../routes/Meetings/MeetingCapture'))
+const KnowledgeHub = lazy(() => import('../routes/KnowledgeHub'))
+const Projects = lazy(() => import('../routes/Projects'))
+const ProjectDetail = lazy(() => import('../routes/Projects/ProjectDetail'))
+const Tasks = lazy(() => import('../routes/Tasks'))
+const Settings = lazy(() => import('../routes/Settings'))
+const MeetingDetail = lazy(() => import('../../features/meetings/components/MeetingDetail'))
+const AdminConsole = lazy(() => import('../routes/AdminConsole'))
+const TemplateManagement = lazy(() => import('../routes/TemplateManagement'))
 const StudyHome = lazy(() => import('../routes/Meetings/StudyHome'))
 const StudyLesson = lazy(() => import('../routes/Meetings/StudyLesson'))
-const loadingLesson = <div className="spinner" role="status" aria-label="Loading" />
 
 const router = createHashRouter([
   // Public routes
@@ -50,8 +49,8 @@ const router = createHashRouter([
       { index: true, element: <Dashboard /> },
       { path: 'home', element: <Dashboard /> },
       { path: 'dashboard', element: <Dashboard /> },
-      { path: 'study', element: <Suspense fallback={loadingLesson}><StudyHome /></Suspense> },
-      { path: 'meetings/:meetingId/study', element: <Suspense fallback={loadingLesson}><StudyLesson /></Suspense> },
+      { path: 'study', element: <StudyHome /> },
+      { path: 'meetings/:meetingId/study', element: <StudyLesson /> },
       { path: 'calendar', element: <Calendar /> },
       {
         path: 'meetings',
