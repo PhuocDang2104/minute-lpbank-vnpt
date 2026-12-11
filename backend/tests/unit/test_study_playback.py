@@ -25,7 +25,7 @@ def test_playhead_survives_retrieval_on_long_video(monkeypatch):
               for i in range(300)]
     evidence = lesson_chat._evidence(chunks, "Explain the slide", [], None, seconds=1775)
     assert chunks[177] in evidence
-    assert len(evidence) < len(chunks)
+    assert all(175 <= c.chunk_index <= 178 for c in evidence)
 
 
 def test_private_playback_signature_is_bound_to_learner_and_recording():

@@ -34,6 +34,9 @@ def _tokens(value):
 
 
 def _evidence(chunks, question, previous, config, seconds=None):
+    if seconds is not None and not re.search(r"toàn (?:bộ|bài)|cả (?:bài|buổi)|xuyên suốt|whole|entire|overall|throughout",
+                                             question, re.IGNORECASE):
+        return [c for c in chunks if c.start_time <= seconds + 12 and c.end_time >= seconds - 18]
     if sum(len(c.text) + 12 for c in chunks) <= 12000:
         return chunks
     # For long courses, search in the language actually spoken in the recording.
@@ -54,8 +57,6 @@ def _evidence(chunks, question, previous, config, seconds=None):
     weights = {t: math.log1p(len(chunks) / count) for t, count in counts.items()}
     ranked = sorted(range(len(chunks)), key=lambda i: sum(weights[t] for t in matches[i]), reverse=True)
     selected = set(range(0, len(chunks), max(1, len(chunks) // 15)))
-    if seconds is not None:
-        selected.update(i for i,c in enumerate(chunks) if c.start_time <= seconds + 40 and c.end_time >= seconds - 60)
     for index in ranked[:12]:
         selected.update(range(max(0, index - 1), min(len(chunks), index + 2)))
     return [chunks[i] for i in sorted(selected)]
@@ -91,7 +92,7 @@ def answer(db, meeting_id, user_id, question, language, request_id=None, *, seco
     if not frame and media_id and seconds is not None and study_ai.enabled():
         frame = study_media.frame_at(media_id, seconds)
     evidence = _evidence(chunks, question, previous, config, seconds)
-    nearby = [c.chunk_index for c in evidence if seconds is not None and c.start_time <= seconds + 15 and c.end_time >= seconds - 20]
+    nearby = [c.chunk_index for c in evidence if seconds is not None and c.start_time <= seconds < c.end_time]
     prompt = {
         "question": question,
         "previous_messages": [{"role": m["role"], "content": m["content"][:1600]} for m in previous],
@@ -104,8 +105,9 @@ def answer(db, meeting_id, user_id, question, language, request_id=None, *, seco
         "focus on near_playhead and the actual frame. Never claim to see a frame when absent. Set used_frame true "
         "only when visual evidence supports the answer. Answer the current question naturally in "
         + ("Vietnamese" if language == "vi" else "English") +
-        ". Return JSON only with answerable (boolean), answer (string), and segments "
-        "(up to 4 integer passage IDs that support the answer). If unsupported, set answerable to false. "
+        ". Return JSON with four fields: answerable (boolean), answer (string), used_frame (boolean), and segments "
+        "(up to 4 supporting passage IDs). Use [] for a purely visual answer. Cite the active passage first "
+        "when it answers the question. Previous answers are conversation history, never evidence. If unsupported, set answerable to false. "
         "Do not invent timestamps, quotes or passage IDs."
     )
     if study_ai.enabled():

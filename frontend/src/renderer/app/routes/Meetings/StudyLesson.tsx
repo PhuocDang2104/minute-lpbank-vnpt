@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowUp, BookOpen, Captions, ChevronRight, Clock, ExternalLi
 import { MarkdownRenderer } from '../../../components/MarkdownRenderer'
 import { YouTubePlayer, type LessonPlayback } from '../../../features/meetings/components/YouTubePlayer'
 import { useStudyTranslation } from '../../../features/meetings/components/useStudyTranslation'
+import { usePlayerFrame } from '../../../features/meetings/components/usePlayerFrame'
 import { useLocaleText } from '../../../i18n/useLocaleText'
 import { clockTime, studyApi, studyError, studyPath, type Lesson, type Segment, type Turn } from '../../../lib/api/youtubeStudy'
 import '../../../styles/study.css'
@@ -30,6 +31,7 @@ function LessonView({ id }: { id: string }) {
   const [snapshot, setSnapshot] = useState<{ url: string; seconds: number | null } | null>(null)
   const [pictureError, setPictureError] = useState(false)
   const native = useRef<HTMLVideoElement>(null)
+  const capture = usePlayerFrame()
   const scroll = useRef<HTMLDivElement>(null)
   const current = segments.find(s => playhead >= s.start && playhead < s.end)
   const focusIndex = follow && current ? current.index : reading
@@ -91,8 +93,8 @@ function LessonView({ id }: { id: string }) {
     event.preventDefault()
     const question = draft.trim()
     if (!question || pending) return
-    if (lastRequest.current?.question !== question || lastRequest.current.frame !== snapshot?.url)
-      lastRequest.current = { question, id: crypto.randomUUID(), seconds: snapshot ? snapshot.seconds : playhead >= 0 ? playhead : null, frame: snapshot?.url }
+    if (lastRequest.current?.question !== question || (snapshot && lastRequest.current.frame !== snapshot.url))
+      lastRequest.current = { question, id: crypto.randomUUID(), seconds: snapshot ? snapshot.seconds : playhead >= 0 ? playhead : null, frame: snapshot?.url || capture.frame() }
     setPending(question)
     setDraft('')
     setChatError(null)
@@ -161,7 +163,7 @@ function LessonView({ id }: { id: string }) {
     {loadNotice}
     <div className="study-columns">
       <section className="study-watch" aria-label={lt('Video bài giảng', 'Lecture video')}>
-        <div className="study-screen">
+        <div className="study-screen" ref={capture.screen}>
           {lesson.playback_query ? <video ref={native} controls playsInline preload="metadata" className="study-native"
             src={studyApi.playback(id, lesson.playback_query)} onLoadedMetadata={() => setPlayhead(native.current?.currentTime ?? 0)}
             onTimeUpdate={e => setPlayhead(e.currentTarget.currentTime)} onError={() => setLoadError('playback_failed')}/> : external ? <a className="study-poster" href={url} target="_blank" rel="noreferrer">
@@ -219,6 +221,9 @@ function LessonView({ id }: { id: string }) {
           <div className="study-question-context">
             {playhead >= 0 && <span>{external ? lt('Đoạn đã chọn', 'Selected passage') : lt('Đang xem', 'Watching')} · {clockTime(playhead)}</span>}
             {lesson.playback_query && !snapshot ? <span>{lt('Kèm khung hình video', 'Includes video frame')}</span> : <label className="study-file">{lt('Đính kèm ảnh slide', 'Attach slide image')}<input type="file" accept="image/*" disabled={!!pending} onChange={e => { void attachImage(e.target.files?.[0]); e.target.value = '' }}/></label>}
+            {!external && !lesson.playback_query && capture.supported && <button type="button" className="study-select-cue" disabled={capture.starting}
+              onClick={() => capture.sharing ? capture.stop() : void capture.start()}>{capture.sharing ? lt('Tắt gửi khung hình', 'Stop sharing frames') : lt('Dùng khung hình từ tab này', 'Use frames from this tab')}</button>}
+            {capture.error && <span role="status">{lt('Hãy chọn chính tab Minute hoặc đính kèm ảnh slide.', 'Select this Minute tab, or attach a slide image.')}</span>}
             {snapshot && <button type="button" onClick={() => setSnapshot(null)}><img src={snapshot.url} alt=""/> ×</button>}
             {pictureError && <span role="alert">{lt('Chọn ảnh dưới 16 MiB.', 'Choose an image under 16 MiB.')}</span>}
           </div>
