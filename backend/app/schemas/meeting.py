@@ -67,6 +67,7 @@ class Meeting(MeetingBase):
 
 
 class MeetingWithParticipants(Meeting):
+    youtube_lesson: bool = False
     participants: List[Participant] = []
     organizer: Optional[Participant] = None
 

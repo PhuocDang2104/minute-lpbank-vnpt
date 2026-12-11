@@ -20,14 +20,14 @@ services:
 
   backend:
     build:
-      context: ..
-      dockerfile: backend/Dockerfile
+      context: ../backend
+      dockerfile: Dockerfile
     container_name: minute_backend
     restart: unless-stopped
     working_dir: /app
     environment:
       ENV: development
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg2://minute:minute@postgres:5432/minute}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       ASR_URL: ${ASR_URL:-http://asr:9000}
       ASR_LANGUAGE: ${ASR_LANGUAGE:-vi}

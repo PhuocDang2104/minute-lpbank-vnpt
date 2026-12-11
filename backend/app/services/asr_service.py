@@ -19,7 +19,7 @@ class AsrServiceError(RuntimeError):
     pass
 
 
-async def transcribe_audio_file(audio_path: str | Path) -> Dict[str, Any]:
+async def transcribe_audio_file(audio_path: str | Path, *, language: str | None = None) -> Dict[str, Any]:
     """
     Send audio file to ASR microservice and return whisper.cpp JSON.
     """
@@ -33,7 +33,8 @@ async def transcribe_audio_file(audio_path: str | Path) -> Dict[str, Any]:
 
     url = f"{asr_url}/transcribe"
     timeout = httpx.Timeout(connect=10.0, read=1800.0, write=1800.0, pool=10.0)
-    language = (settings.asr_language or "").strip()
+    language = (settings.asr_language if language is None else language) or ""
+    language = language.strip()
     form_data: Dict[str, str] = {}
     if language:
         form_data["language"] = language

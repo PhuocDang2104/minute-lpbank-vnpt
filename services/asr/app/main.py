@@ -344,8 +344,8 @@ async def transcribe(
                 str(WHISPER_THREADS),
             ]
         active_language = (language or WHISPER_LANGUAGE or "").strip().lower()
-        if active_language and active_language not in {"auto", "detect"}:
-            whisper_cmd.extend(["-l", active_language])
+        if active_language:
+            whisper_cmd.extend(["-l", "auto" if active_language == "detect" else active_language])
 
         try:
             _run(whisper_cmd)

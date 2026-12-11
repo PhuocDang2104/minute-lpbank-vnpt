@@ -105,98 +105,48 @@ def get_full_transcript(db: Session, meeting_id: str) -> str:
     return "\n".join(transcript_lines)
 
 
-def create_transcript_chunk(db: Session, data: TranscriptChunkCreate) -> TranscriptChunkResponse:
-    """Create a new transcript chunk"""
-    chunk_id = str(uuid4())
-    now = datetime.utcnow()
-
-    columns = _get_transcript_columns(db)
-
-    fields = ["id", "meeting_id", "chunk_index", "speaker", "text", "confidence", "created_at"]
-    params = {
-        "id": chunk_id,
-        "meeting_id": data.meeting_id,
-        "chunk_index": data.chunk_index,
-        "speaker": data.speaker,
-        "text": data.text,
-        "confidence": data.confidence,
-        "created_at": now,
-    }
-
-    # Time columns (start/end) - support both legacy and new schemas
-    if "start_time" in columns:
-        fields.append("start_time")
-        params["start_time"] = data.start_time
-    elif "time_start" in columns:
-        fields.append("time_start")
-        params["time_start"] = data.start_time
-
-    if "end_time" in columns:
-        fields.append("end_time")
-        params["end_time"] = data.end_time
-    elif "time_end" in columns:
-        fields.append("time_end")
-        params["time_end"] = data.end_time
-
-    # Language columns
-    if "language" in columns:
-        fields.append("language")
-        params["language"] = data.language
-    elif "lang" in columns:
-        fields.append("lang")
-        params["lang"] = data.language
-
-    # Optional columns
-    if "speaker_user_id" in columns:
-        fields.append("speaker_user_id")
-        params["speaker_user_id"] = data.speaker_user_id
-    if "is_final" in columns:
-        fields.append("is_final")
-        params["is_final"] = True
-
-    placeholders = ", ".join([f":{name}" for name in fields])
-    query = text(f"""
-        INSERT INTO transcript_chunk (
-            {', '.join(fields)}
-        )
-        VALUES (
-            {placeholders}
-        )
-        RETURNING id::text
-    """)
-    
-    db.execute(query, params)
-    db.commit()
-    
-    return TranscriptChunkResponse(
-        id=chunk_id,
-        meeting_id=data.meeting_id,
-        chunk_index=data.chunk_index,
-        start_time=data.start_time,
-        end_time=data.end_time,
-        speaker=data.speaker,
-        speaker_user_id=data.speaker_user_id,
-        text=data.text,
-        confidence=data.confidence,
-        language=data.language,
-        created_at=now
-    )
-
-
 def create_batch_transcript_chunks(
-    db: Session, 
-    meeting_id: str, 
-    chunks: List[TranscriptChunkCreate]
+    db: Session,
+    meeting_id: str,
+    chunks: List[TranscriptChunkCreate],
+    *,
+    commit: bool = True,
 ) -> TranscriptChunkList:
-    """Create multiple transcript chunks at once"""
-    created_chunks = []
-    
-    for chunk in chunks:
-        chunk.meeting_id = meeting_id
-        created_chunk = create_transcript_chunk(db, chunk)
-        created_chunks.append(created_chunk)
-    
-    return TranscriptChunkList(chunks=created_chunks, total=len(created_chunks))
+    """Store a batch atomically, including on databases using the original time columns."""
+    if not chunks:
+        return TranscriptChunkList(chunks=[], total=0)
+    columns = _get_transcript_columns(db)
+    fields = ["id", "meeting_id", "chunk_index", "speaker", "text", "confidence", "created_at"]
+    mapping = {name: name for name in fields}
+    for field, aliases in (
+        ("start_time", ("start_time", "time_start")),
+        ("end_time", ("end_time", "time_end")),
+        ("language", ("language", "lang")),
+        ("speaker_user_id", ("speaker_user_id",)),
+    ):
+        mapping.update({column: field for column in aliases if column in columns})
+    if "is_final" in columns:
+        mapping["is_final"] = "is_final"
+
+    now = datetime.utcnow()
+    results = [
+        TranscriptChunkResponse(**{**chunk.model_dump(), "id": str(uuid4()), "meeting_id": meeting_id, "created_at": now})
+        for chunk in chunks
+    ]
+    rows = []
+    for chunk in results:
+        data = {**chunk.model_dump(), "is_final": True}
+        rows.append({column: data[field] for column, field in mapping.items()})
+    names = ", ".join(mapping)
+    placeholders = ", ".join(f":{name}" for name in mapping)
+    db.execute(text(f"INSERT INTO transcript_chunk ({names}) VALUES ({placeholders})"), rows)
+    if commit:
+        db.commit()
+    return TranscriptChunkList(chunks=results, total=len(results))
+
+
+def create_transcript_chunk(db: Session, data: TranscriptChunkCreate) -> TranscriptChunkResponse:
+    return create_batch_transcript_chunks(db, data.meeting_id, [data]).chunks[0]
 
 
 def update_transcript_chunk(

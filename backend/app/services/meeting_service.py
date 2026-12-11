@@ -238,7 +238,7 @@ def list_meetings(
     return meetings, total
 
 
-def create_meeting(db: Session, payload: MeetingCreate) -> Meeting:
+def create_meeting(db: Session, payload: MeetingCreate, *, commit: bool = True) -> Meeting:
     """Create a new meeting"""
     meeting_id = str(uuid4())
     now = datetime.utcnow()
@@ -314,8 +314,9 @@ def create_meeting(db: Session, payload: MeetingCreate) -> Meeting:
         'created_at': now,
     })
     
-    db.commit()
     row = result.fetchone()
+    if commit:
+        db.commit()
     
     # Add participants if provided (skip invalid user_ids)
     if payload.participant_ids:
@@ -385,6 +386,10 @@ def get_meeting(db: Session, meeting_id: str) -> Optional[MeetingWithParticipant
         created_at=row[14],
         participants=[]
     )
+    if meeting.meeting_type == "study_session" and meeting.recording_url and _table_exists(db, "youtube_lesson"):
+        meeting.youtube_lesson = bool(db.execute(
+            text("SELECT 1 FROM youtube_lesson WHERE meeting_id=:id"), {"id": meeting_id}
+        ).scalar())
     
     # Get participants
     participants_query = text("""

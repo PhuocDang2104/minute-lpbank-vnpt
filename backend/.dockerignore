@@ -9,6 +9,8 @@ __pycache__/
 .vscode
 .idea
 node_modules
+.venv*
+__pypackages__
 tests/
 docs/
 data/

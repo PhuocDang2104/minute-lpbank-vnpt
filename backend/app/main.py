@@ -2,6 +2,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
+from contextlib import asynccontextmanager
+from app.workers.youtube_worker import lesson_workers
 from app.core.config import get_settings
 from app.api.v1.endpoints import (
     auth,
@@ -28,6 +30,7 @@ from app.api.v1.endpoints import (
     tools,
     asr,
     realtime_av,
+    youtube_lessons,
 )
 from app.api.v1.websocket import in_meeting_ws, realtime_av_ws
 
@@ -40,7 +43,14 @@ def get_cors_origins():
         return ['*']
     return [o.strip() for o in origins.split(',') if o.strip()]
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    with lesson_workers():
+        yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title=settings.project_name,
     description="Minute - AI Meeting & Study Copilot",
     version="2.0.0",
@@ -62,6 +72,7 @@ app.include_router(admin.router, prefix=f"{settings.api_v1_prefix}/admin", tags=
 app.include_router(users.router, prefix=f"{settings.api_v1_prefix}/users", tags=['users'])
 app.include_router(sessions.router, prefix=f"{settings.api_v1_prefix}/sessions", tags=['sessions'])
 app.include_router(meetings.router, prefix=f"{settings.api_v1_prefix}/meetings", tags=['meetings'])
+app.include_router(youtube_lessons.router, prefix=f"{settings.api_v1_prefix}/study/youtube", tags=['study'])
 app.include_router(projects.router, prefix=f"{settings.api_v1_prefix}/projects", tags=['projects'])
 app.include_router(documents.router, prefix=f"{settings.api_v1_prefix}/documents", tags=['documents'])
 app.include_router(agenda.router, prefix=f"{settings.api_v1_prefix}/agenda", tags=['agenda'])
