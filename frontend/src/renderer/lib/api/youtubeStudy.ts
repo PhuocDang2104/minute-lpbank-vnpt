@@ -22,7 +22,7 @@ export interface Lesson {
 }
 
 export interface Segment { index: number; start: number; end: number; text: string }
-export interface Turn { id: string; role: 'assistant' | 'user'; content: string; citations: { index: number; seconds: number; kind?: string }[] }
+export interface Turn { id: string; role: 'assistant' | 'user'; content: string; citations: { index: number; seconds: number | null; kind?: string }[] }
 export interface Playlist {
   kind: 'playlist'
   playlist_id: string

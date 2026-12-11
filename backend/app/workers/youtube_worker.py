@@ -1,5 +1,6 @@
 """Process durable lesson jobs outside the HTTP request pool."""
 import logging
+import json
 from contextlib import contextmanager
 from threading import Event, Thread
 
@@ -55,10 +56,25 @@ def _process(db, job):
             db.commit()
             job["media_id"] = media_id
     if not job["processed_seconds"] and not job.get("media_id"):
-        try:
-            cues, language, source = youtube.captions(video)
-        except (YouTubeTranscriptApiException, requests.RequestException):
-            cues = []
+        cache = db.execute(text("""
+            SELECT language, source, passages FROM study_public_captions
+            WHERE video_id=:video AND fetched_at > now() - interval '30 days'
+        """), {"video": video}).mappings().first() if meta.get("title") else None
+        if cache:
+            cues = [youtube.Cue(*item) for item in cache["passages"]]
+            language, source = cache["language"], cache["source"]
+        else:
+            try:
+                cues, language, source = youtube.captions(video)
+            except (YouTubeTranscriptApiException, requests.RequestException):
+                cues = []
+            if cues:
+                db.execute(text("""
+                    INSERT INTO study_public_captions(video_id,language,source,passages) VALUES (:video,:lang,:source,CAST(:cues AS jsonb))
+                    ON CONFLICT(video_id) DO UPDATE SET language=EXCLUDED.language,source=EXCLUDED.source,
+                        passages=EXCLUDED.passages,fetched_at=now()
+                """), {"video": video, "lang": language, "source": source,
+                       "cues": json.dumps([[c.start, c.end, c.text] for c in cues])})
         if cues:
             _save(db, job, cues, language, source, max(c.end for c in cues), ready=True)
             return

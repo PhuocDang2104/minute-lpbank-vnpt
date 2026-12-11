@@ -211,7 +211,7 @@ function LessonView({ id }: { id: string }) {
             {!turns.length && !pending && <div className="study-chat-start"><MessageSquare size={24}/><h2>{lt('Bạn muốn hiểu rõ phần nào?', 'What would you like to understand?')}</h2><p>{lt('Trợ giảng dùng transcript của bài này và dẫn về đoạn có câu trả lời.', 'The tutor uses this lesson’s transcript and links to the relevant passages.')}</p></div>}
             {turns.map(m => <div key={m.id} className={'study-message ' + m.role}><small>{m.role === 'user' ? lt('Bạn', 'You') : lt('Trợ giảng', 'Tutor')}</small>
               <MarkdownRenderer content={m.content}/>
-              {!!m.citations.length && <div className="study-citations">{m.citations.map(c => <span key={c.index}>{timestamp(c.seconds, c.kind === 'frame' ? '▣ ' + clockTime(c.seconds) : undefined)}</span>)}</div>}
+              {!!m.citations.length && <div className="study-citations">{m.citations.map(c => <span key={c.index}>{c.seconds == null ? lt('Ảnh đính kèm', 'Attached image') : timestamp(c.seconds, c.kind === 'frame' ? '▣ ' + clockTime(c.seconds) : undefined)}</span>)}</div>}
             </div>)}
             {pending && <><div className="study-message user"><small>{lt('Bạn', 'You')}</small><p>{pending}</p></div><p className="study-status"><Loader2 size={15} className="study-spin"/>{lt('Đang đọc transcript…', 'Reading transcript…')}</p></>}
             {chatError != null && <p className="study-error" role="alert">{studyError(chatError, lt)}</p>}

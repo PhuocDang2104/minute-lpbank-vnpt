@@ -88,6 +88,8 @@ def metadata(video):
                 return {}
             player, _ = json.JSONDecoder().raw_decode(response.text[marker.end():])
         details = player.get("videoDetails") or {}
+        if not details and player.get("playabilityStatus", {}).get("status") in ("ERROR", "LOGIN_REQUIRED"):
+            raise MediaError("video_unavailable")
         micro = player.get("microformat", {}).get("playerMicroformatRenderer", {})
         if micro.get("liveBroadcastDetails", {}).get("isLiveNow"):
             raise MediaError("live_video")

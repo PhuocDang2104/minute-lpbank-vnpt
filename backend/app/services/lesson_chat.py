@@ -38,9 +38,16 @@ def _evidence(chunks, question, previous, config, seconds=None):
         return chunks
     # For long courses, search in the language actually spoken in the recording.
     query = question + " " + " ".join(m["content"][:250] for m in previous[-2:])
-    terms = "" if study_ai.enabled() else call_llm_sync(json.dumps({"question": query, "transcript_language": chunks[0].language}, ensure_ascii=False),
-                          system_prompt="Give only up to 12 search terms for the question in the transcript language.",
-                          temperature=0, max_tokens=100, llm_config=config)
+    search = {"question": query, "transcript_language": chunks[0].language}
+    if study_ai.enabled():
+        terms = ""
+        if seconds is None:
+            result = study_ai.chat("Return JSON with a string 'terms' containing up to 12 relevant search terms "
+                                   "in the transcript language.", search, tokens=150)
+            terms = str(result.get("terms") or "")
+    else:
+        terms = call_llm_sync(json.dumps(search, ensure_ascii=False), system_prompt="Give only up to 12 search terms for the question in the transcript language.",
+                              temperature=0, max_tokens=100, llm_config=config)
     query_terms = _tokens(query + " " + (terms or ""))
     matches = [_tokens(c.text) & query_terms for c in chunks]
     counts = Counter(t for terms in matches for t in terms)
@@ -114,7 +121,7 @@ def answer(db, meeting_id, user_id, question, language, request_id=None, *, seco
         if type(index) is int and index in allowed and index not in cited:
             cited.append(index)
     citations = [{"index": i, "seconds": allowed[i].start_time} for i in cited]
-    if frame and seconds is not None and result.get("used_frame") is True:
+    if frame and result.get("used_frame") is True:
         citations.insert(0, {"index": -1, "seconds": seconds, "kind": "frame"})
     content = result.get("answer")
     if result.get("answerable") is False:
