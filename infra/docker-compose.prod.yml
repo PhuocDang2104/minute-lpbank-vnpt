@@ -1,6 +1,8 @@
 services:
   postgres:
-    build: ./postgres
+    build:
+      context: ./postgres
+      network: ${MINUTE_BUILD_NETWORK:-default}
     container_name: minute_db
     restart: unless-stopped
     environment:
@@ -21,6 +23,7 @@ services:
   asr:
     build:
       context: ../services/asr
+      network: ${MINUTE_BUILD_NETWORK:-default}
       dockerfile: Dockerfile
       args:
         WHISPER_MODEL_URL: ${WHISPER_MODEL_URL:-https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin}
@@ -44,6 +47,7 @@ services:
   backend:
     build:
       context: ../backend
+      network: ${MINUTE_BUILD_NETWORK:-default}
       dockerfile: Dockerfile
     container_name: minute_backend
     restart: unless-stopped

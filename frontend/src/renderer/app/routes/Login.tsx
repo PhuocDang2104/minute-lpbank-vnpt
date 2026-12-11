@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../context/AuthContext';
 import { GOOGLE_CLIENT_ID } from '../../config/env';
@@ -51,6 +51,8 @@ const getErrorMessage = (error: unknown, fallback: string): string => {
 const Login = () => {
   const { login, refreshUser, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const from = useLocation().state?.from;
+  const destination = typeof from === 'string' && from.startsWith('/app/') ? from : '/app/meetings';
   const { lt, language } = useLocaleText();
 
   const [email, setEmail] = useState('');
@@ -63,9 +65,9 @@ const Login = () => {
 
   useEffect(() => {
     if (isAuthenticated) {
-      navigate('/app/meetings', { replace: true });
+      navigate(destination, { replace: true });
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, navigate, destination]);
 
   const handleGoogleCredential = useCallback(async (response: GoogleCredentialResponse) => {
     if (!response.credential) {
@@ -78,13 +80,13 @@ const Login = () => {
     try {
       await loginWithGoogle({ id_token: response.credential });
       await refreshUser();
-      navigate('/app/meetings', { replace: true });
+      navigate(destination, { replace: true });
     } catch (err) {
       setError(getErrorMessage(err, lt('Đăng nhập Google thất bại.', 'Google sign-in failed.')));
     } finally {
       setGoogleLoading(false);
     }
-  }, [lt, navigate, refreshUser]);
+  }, [lt, navigate, refreshUser, destination]);
 
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID) return;
@@ -138,7 +140,7 @@ const Login = () => {
     setIsSubmitting(true);
     try {
       await login({ email: email.trim(), password });
-      navigate('/app/meetings', { replace: true });
+      navigate(destination, { replace: true });
     } catch (err) {
       setError(getErrorMessage(err, lt('Đăng nhập thất bại.', 'Login failed.')));
     } finally {
@@ -212,7 +214,7 @@ const Login = () => {
 
         <p className="auth-footer">
           {lt('Chưa có tài khoản?', 'No account yet?')}{' '}
-          <Link to="/register">{lt('Đăng ký', 'Register')}</Link>
+          <Link to="/register" state={{ from: destination }}>{lt('Đăng ký', 'Register')}</Link>
         </p>
       </div>
     </div>

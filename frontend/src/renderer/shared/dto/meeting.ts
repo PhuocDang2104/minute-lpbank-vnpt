@@ -77,6 +77,7 @@ export interface MeetingUpdate {
 }
 
 export interface MeetingWithParticipants extends Meeting {
+  youtube_lesson?: boolean;
   participants?: Participant[];
 }
 

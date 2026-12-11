@@ -1,0 +1,73 @@
+import api, { ApiError } from '../apiClient'
+
+export interface Lesson {
+  meeting_id: string
+  video_id: string
+  playlist_id: string | null
+  title: string
+  author: string | null
+  project_id: string | null
+  project_name: string | null
+  embeddable: boolean | null
+  duration_seconds: number | null
+  status: 'queued' | 'processing' | 'failed' | 'ready'
+  processed_seconds: number
+  segment_count: number
+  source: 'captions' | 'automatic' | 'whisper' | null
+  language: string | null
+  error_code: string | null
+}
+
+export interface Segment { index: number; start: number; end: number; text: string }
+export interface Turn { id: string; role: 'assistant' | 'user'; content: string; citations: { index: number; seconds: number }[] }
+export interface Playlist {
+  kind: 'playlist'
+  playlist_id: string
+  title: string
+  videos: { video_id: string; title: string; duration_seconds: number | null }[]
+  page: number
+  has_more: boolean
+}
+
+const root = '/study/youtube'
+export const studyApi = {
+  open: (url: string, project?: string | null, page = 1) =>
+    api.post<Playlist | { kind: 'lesson'; meeting_id: string }>(root, { url, project_id: project || null, page }),
+  get: (id: string) => api.get<Lesson>(root + '/' + id),
+  transcript: (id: string, after = -1) => api.get<Segment[]>(root + '/' + id + '/transcript', { after }),
+  history: (id: string) => api.get<Turn[]>(root + '/' + id + '/chat'),
+  ask: (id: string, question: string, language: string) =>
+    api.post<{ messages: Turn[] }>(root + '/' + id + '/chat', { question, language }),
+  retry: (id: string) => api.post<Lesson>(root + '/' + id + '/retry'),
+}
+
+export const stanfordPlaylist = 'https://www.youtube.com/playlist?list=PLoROMvodv4rOmsNzYBMe0gJY2XS8AQg16'
+export function studyPath(url = '', project = '') {
+  const query = new URLSearchParams()
+  if (url) query.set('url', url)
+  if (project) query.set('project', project)
+  return '/app/study' + (query.size ? '?' + query.toString() : '')
+}
+export const lessonPath = (id: string) => '/app/meetings/' + id + '/study'
+export function clockTime(seconds: number) {
+  const s = Math.max(0, Math.floor(seconds))
+  const pair = (n: number) => String(n).padStart(2, '0')
+  return (s >= 3600 ? Math.floor(s / 3600) + ':' + pair(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + pair(s % 60)
+}
+
+type Localize = (vi: string, en: string) => string
+export function studyError(error: unknown, lt: Localize) {
+  const code = error instanceof ApiError ? (error.data as { detail?: string })?.detail : error
+  switch (code) {
+    case 'invalid_youtube_link': return lt('Hãy dán liên kết đến một video hoặc playlist YouTube.', 'Enter a YouTube video or playlist link.')
+    case 'project_access': return lt('Bạn chưa có quyền thêm bài học vào dự án này.', 'You do not have access to add lessons to this project.')
+    case 'video_unavailable': case 'youtube_unavailable': case 'audio_unavailable':
+      return lt('YouTube chưa cho Minute đọc nội dung này. Kiểm tra quyền xem hoặc thử lại.', 'YouTube could not provide this content. Check its availability or try again.')
+    case 'live_video': return lt('Video đang phát trực tiếp. Bạn có thể nhập lại khi bản ghi được công bố.', 'This stream is live. Import it when the recording becomes available.')
+    case 'no_speech': return lt('Không tìm thấy lời nói trong video này.', 'No speech was found in this video.')
+    case 'tutor_unavailable': return lt('Trợ giảng chưa trả lời được. Bạn có thể gửi lại câu hỏi.', 'The tutor could not answer. You can send your question again.')
+    case 'lesson_not_found': return lt('Phiên học không tồn tại hoặc bạn chưa có quyền truy cập.', 'This lesson is missing or you do not have access.')
+    case 'transcript_pending': return lt('Đang chờ đoạn transcript đầu tiên.', 'Waiting for the first transcript passage.')
+    default: return lt('Chưa hoàn tất được yêu cầu. Vui lòng thử lại.', 'The request could not be completed. Please try again.')
+  }
+}

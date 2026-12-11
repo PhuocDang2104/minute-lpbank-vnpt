@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { studyPath } from '../../../lib/api/youtubeStudy';
 import { Calendar, Loader2, Users } from 'lucide-react';
 import type { MeetingCreate, MeetingType } from '../../../shared/dto/meeting';
 import { getMeetingTypeLabel } from '../../../shared/dto/meeting';
@@ -289,6 +291,11 @@ export const CreateMeetingForm = ({ onSuccess, onCancel, projectId }: CreateMeet
 
       {error && <div className="form-error" style={{ marginBottom: 12 }}>{error}</div>}
 
+      {formData.meeting_type === 'study_session' && <p className="form-group">
+        <Link className="btn btn--secondary" to={studyPath('', projectId || formData.project_id)} onClick={onCancel}>
+          {lt('Học từ video hoặc playlist YouTube', 'Learn from a YouTube video or playlist')}
+        </Link>
+      </p>}
       <div className="form-group">
         <label className="form-label">{lt('Loại phiên', 'Session type')}</label>
         <select

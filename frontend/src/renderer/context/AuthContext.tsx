@@ -2,7 +2,7 @@
  * Authentication Context
  */
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   CurrentUser,
   getStoredUser,
@@ -131,13 +131,14 @@ export function useAuth() {
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const language = typeof window !== 'undefined' && localStorage.getItem('minute_language') === 'en' ? 'en' : 'vi';
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      navigate('/login');
+      navigate('/login', { replace: true, state: { from: location.pathname + location.search } });
     }
-  }, [isAuthenticated, isLoading, navigate]);
+  }, [isAuthenticated, isLoading, navigate, location.pathname, location.search]);
 
   if (isLoading) {
     return (

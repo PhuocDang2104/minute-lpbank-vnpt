@@ -29,6 +29,7 @@ def db_session():
     # we can use a mock session
     db = MagicMock()
     db.execute = MagicMock()
+    db.execute.return_value.fetchone.return_value = None
     db.commit = MagicMock()
     db.rollback = MagicMock()
     db.close = MagicMock()

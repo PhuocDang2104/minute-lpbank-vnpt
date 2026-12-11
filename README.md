@@ -89,6 +89,14 @@ MINUTE AI architecture runs with a router + specialized pipelines instead of a s
 
 
 ## Key Capabilities
+
+### YouTube study sessions
+
+Open **Learning** or **Learn from YouTube** inside a project. Paste a public video link to open a lesson, or a playlist link to choose a lecture. Opening the same video in the same learner's folder returns its existing session. The original meeting, calendar and project detail routes open the lesson from the workspace.
+
+Minute reads timestamped caption tracks first. When captions are unavailable, a background worker downloads the public audio and sends 45-second windows to the cloud Whisper service. PostgreSQL stores progress and transcript chunks together. A worker can resume after a restart, and learners can ask questions as soon as the first passages arrive. Videos with embedding disabled open on YouTube at the selected timestamp. Private, restricted or ongoing live videos may be unavailable.
+
+Lesson chat retrieves passages from the selected meeting and stores each learner's conversation separately. The UI links answers to timestamps validated against those passages. The API lives under `/api/v1/study/youtube`. For existing databases, see the [VM migration instructions](docs/DEPLOY_VM_COMPOSE.md).
 - Realtime WS flow: `POST /api/v1/sessions` -> `WS /api/v1/ws/audio` -> `WS /api/v1/ws/frontend`.
 - Unified realtime AV flow: `WS /api/v1/ws/realtime-av/{id}` for `audio_chunk`, `video_frame_meta`, `user_query`, `approve_tool_call`.
 - 2-minute recap windows: merge transcript + visual events into timeline context.

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Navigate, useParams, useNavigate } from 'react-router-dom';
+import { lessonPath } from '../../../lib/api/youtubeStudy';
 import {
   ArrowLeft,
   Calendar,
@@ -285,6 +286,7 @@ export const MeetingDetail = () => {
 
   const startTime = meeting.start_time ? new Date(meeting.start_time) : null;
   const sessionDateRaw = meeting.session_date || (meeting.start_time ? meeting.start_time.slice(0, 10) : null);
+  if (meeting.youtube_lesson) return <Navigate replace to={lessonPath(meeting.id)} />;
   const sessionDate = sessionDateRaw ? new Date(`${sessionDateRaw}T00:00:00`) : null;
   const sessionIdValue = streamSessionId || meeting.id;
   const recordingUrl = resolveMeetingRecordingUrl(meeting);

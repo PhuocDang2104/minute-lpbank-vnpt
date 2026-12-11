@@ -37,7 +37,7 @@ async def test_upload_document(db_session):
     assert result is not None
     assert result.id is not None
     assert result.title == "Test Document.pdf"
-    assert "success" in result.message.lower()
+    assert "thành công" in result.message.casefold()
 
 
 @pytest.mark.asyncio

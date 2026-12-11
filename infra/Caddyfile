@@ -1,4 +1,4 @@
-minute-api.duckdns.org {
+minute-api.duckdns.org, minute-api.14-225-168-28.sslip.io {
   encode zstd gzip
   reverse_proxy minute_backend:8000
 }

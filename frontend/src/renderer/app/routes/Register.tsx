@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../context/AuthContext';
 import { useLocaleText } from '../../i18n/useLocaleText';
@@ -25,6 +25,8 @@ const getErrorMessage = (error: unknown, fallback: string): string => {
 const Register = () => {
   const { refreshUser, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const from = useLocation().state?.from;
+  const destination = typeof from === 'string' && from.startsWith('/app/') ? from : '/app/meetings';
   const { lt } = useLocaleText();
 
   const [displayName, setDisplayName] = useState('');
@@ -36,9 +38,9 @@ const Register = () => {
 
   useEffect(() => {
     if (isAuthenticated) {
-      navigate('/app/meetings', { replace: true });
+      navigate(destination, { replace: true });
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, navigate, destination]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -63,7 +65,7 @@ const Register = () => {
       });
       await login({ email: normalizedEmail, password });
       await refreshUser();
-      navigate('/app/meetings', { replace: true });
+      navigate(destination, { replace: true });
     } catch (err) {
       setError(getErrorMessage(err, lt('Đăng ký thất bại.', 'Registration failed.')));
     } finally {
@@ -143,7 +145,7 @@ const Register = () => {
 
         <p className="auth-footer">
           {lt('Đã có tài khoản?', 'Already have an account?')}{' '}
-          <Link to="/login">{lt('Đăng nhập', 'Login')}</Link>
+          <Link to="/login" state={{ from: destination }}>{lt('Đăng nhập', 'Login')}</Link>
         </p>
       </div>
     </div>

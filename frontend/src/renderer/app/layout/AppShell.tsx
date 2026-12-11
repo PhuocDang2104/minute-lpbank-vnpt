@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation, useMatch } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import Topbar from './Topbar'
 import ChatSidebar from './ChatSidebar'
@@ -8,6 +8,7 @@ const MOBILE_SIDEBAR_QUERY = '(max-width: 900px)'
 
 const AppShell = () => {
   const location = useLocation()
+  const lesson = useMatch('/app/meetings/:meetingId/study')
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false)
 
   useEffect(() => {
@@ -73,7 +74,7 @@ const AppShell = () => {
           <Outlet />
         </main>
       </div>
-      <ChatSidebar />
+      {!lesson && <ChatSidebar />}
     </div>
   )
 }

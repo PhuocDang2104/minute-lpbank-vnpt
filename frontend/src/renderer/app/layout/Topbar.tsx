@@ -103,6 +103,7 @@ const Topbar = ({ onSidebarToggle, isMobileSidebarOpen }: TopbarProps) => {
     '/app/dashboard': 'Home',
     '/app/calendar': lt('Lịch họp', 'Calendar'),
     '/app/meetings': 'Workspace',
+    '/app/study': lt('Học tập', 'Learning'),
     '/app/projects': lt('Dự án', 'Projects'),
     '/app/knowledge': lt('Kho kiến thức', 'Knowledge Hub'),
     '/app/tasks': lt('Nhiệm vụ', 'Tasks'),
@@ -112,6 +113,7 @@ const Topbar = ({ onSidebarToggle, isMobileSidebarOpen }: TopbarProps) => {
 
   const routeBreadcrumbs: Array<{ match: RegExp; trail: string[] }> = useMemo(
     () => [
+      { match: /^\/app\/meetings\/[^/]+\/study$/, trail: [lt('Học tập', 'Learning'), lt('Phiên học', 'Lesson')] },
       { match: /^\/app\/meetings\/[^/]+\/detail/, trail: ['Workspace', lt('Chi tiết phiên', 'Session detail')] },
       { match: /^\/app\/projects\/[^/]+$/, trail: [lt('Dự án', 'Projects'), lt('Chi tiết dự án', 'Project detail')] },
     ],

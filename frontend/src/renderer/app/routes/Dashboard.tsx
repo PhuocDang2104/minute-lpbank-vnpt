@@ -16,6 +16,7 @@ import {
   Video,
 } from 'lucide-react'
 import aiApi from '../../lib/api/ai'
+import { studyPath } from '../../lib/api/youtubeStudy'
 import { useCalendarMeetings, type NormalizedMeeting } from '../../services/meeting'
 import { useLocaleText } from '../../i18n/useLocaleText'
 import { currentUser } from '../../store/mockData'
@@ -36,38 +37,15 @@ interface VideoSuggestion {
 
 const ALL_ROLES: UserRole[] = ['admin', 'PMO', 'chair', 'user']
 
-const PRIORITY_VIDEO_URLS = [
-  'https://www.youtube.com/watch?v=GE3JOFwTWVM',
-  'https://www.youtube.com/watch?v=5Qqn4OSuK_M',
-  'https://www.youtube.com/watch?v=F4BY49pp2Rs',
-  'https://www.youtube.com/watch?v=avgc1rigwec',
-]
+const STANFORD_COURSE = '&list=PLoROMvodv4rOmsNzYBMe0gJY2XS8AQg16'
+const PRIORITY_VIDEO_URLS = ['2fq9wYslV0A', 'pdqofxJeBN8', 'dyNGd06MWn4', 'wElqklprhPE']
+  .map(id => 'https://www.youtube.com/watch?v=' + id + STANFORD_COURSE)
 
 const VIDEO_SUGGESTIONS: VideoSuggestion[] = [
-  {
-    title: 'Machine Learning Foundations',
-    description: 'Core ML concepts, learning flow, and practical orientation for daily work.',
-    url: 'https://www.youtube.com/watch?v=GE3JOFwTWVM',
-    roles: ALL_ROLES,
-  },
-  {
-    title: 'Machine Learning Workflow in Practice',
-    description: 'How to move from data to model decisions and evaluate outcomes clearly.',
-    url: 'https://www.youtube.com/watch?v=5Qqn4OSuK_M',
-    roles: ALL_ROLES,
-  },
-  {
-    title: 'Applied ML Case Walkthrough',
-    description: 'Real examples for turning ML ideas into repeatable business execution.',
-    url: 'https://www.youtube.com/watch?v=F4BY49pp2Rs',
-    roles: ALL_ROLES,
-  },
-  {
-    title: 'Learning Path for ML Teams',
-    description: 'A focused path to build stronger ML understanding across cross-functional teams.',
-    url: 'https://www.youtube.com/watch?v=avgc1rigwec',
-    roles: ALL_ROLES,
-  },
+  { title: 'Introduction to Computer Vision', description: 'Stanford CS231N · Lecture 1', url: PRIORITY_VIDEO_URLS[0], roles: ALL_ROLES },
+  { title: 'Image Classification with Linear Classifiers', description: 'Stanford CS231N · Lecture 2', url: PRIORITY_VIDEO_URLS[1], roles: ALL_ROLES },
+  { title: 'Regularization and Optimization', description: 'Stanford CS231N · Lecture 3', url: PRIORITY_VIDEO_URLS[2], roles: ALL_ROLES },
+  { title: 'Video Understanding', description: 'Stanford CS231N · Lecture 10', url: PRIORITY_VIDEO_URLS[3], roles: ALL_ROLES },
   {
     title: 'Project Management in 8 Minutes',
     description: 'How to run planning, execution, and reporting with high clarity.',
@@ -833,11 +811,9 @@ const Dashboard = () => {
           {videosForRole.map(video => {
             const thumbnail = getYoutubeThumbnail(video.url)
             return (
-              <a
+              <Link
                 key={video.url}
-                href={video.url}
-                target="_blank"
-                rel="noreferrer"
+                to={studyPath(video.url)}
                 className="home-hub-video-card"
               >
                 <div className="home-hub-video-card__thumb">
@@ -855,10 +831,9 @@ const Dashboard = () => {
                   {PRIORITY_VIDEO_URLS.includes(video.url) && (
                     <span className="home-hub-video-card__priority">{lt('Ưu tiên', 'Featured')}</span>
                   )}
-                  <span className="home-hub-video-card__open">{lt('Mở trên YouTube', 'Open on YouTube')}</span>
-                  <span className="home-hub-video-card__url">{video.url}</span>
+                  <span className="home-hub-video-card__open">{lt('Học trong Minute', 'Study in Minute')}</span>
                 </div>
-              </a>
+              </Link>
             )
           })}
         </div>

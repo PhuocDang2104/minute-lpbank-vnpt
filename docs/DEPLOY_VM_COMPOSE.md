@@ -53,6 +53,15 @@ SUPABASE_S3_SECRET_KEY=...
 
 ## 3) Start app stack (postgres + asr + backend)
 
+For an existing Minute database, apply the additive YouTube lesson migration once before starting the new backend. Fresh databases run it through the existing init mount.
+
+```bash
+cd /opt/minute/minute/infra
+docker exec -i minute_db psql -v ON_ERROR_STOP=1 -U minute -d minute < postgres/init/14_youtube_lessons.sql
+```
+
+The production backend now stores local uploads in the `uploads` volume. On a first upgrade from a container with local uploads, copy `/app/uploaded_files` out of the old container before recreation and copy its contents into the new container afterward. On the VNPT VM, set `MINUTE_BUILD_NETWORK=host` in the Compose environment so image builds can reach the Debian mirrors.
+
 ```bash
 cd infra
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build

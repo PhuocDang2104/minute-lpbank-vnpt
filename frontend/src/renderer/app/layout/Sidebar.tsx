@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   Plus,
   Home,
+  BookOpen,
   LayoutGrid,
   Settings,
   Info,
@@ -168,7 +169,10 @@ const Sidebar = ({ isMobileOpen, onRequestClose }: SidebarProps) => {
       icon: <Home size={18} />,
       isActive: (pathname: string) => pathname === '/app' || pathname === '/app/home' || pathname === '/app/dashboard',
     },
-    { path: '/app/meetings', label: lt('Workspace', 'Workspace'), icon: <LayoutGrid size={18} /> },
+    { path: '/app/meetings', label: lt('Workspace', 'Workspace'), icon: <LayoutGrid size={18} />,
+      isActive: path => path.startsWith('/app/meetings') && !path.endsWith('/study') },
+    { path: '/app/study', label: lt('Học tập', 'Learning'), icon: <BookOpen size={18} />,
+      isActive: path => path === '/app/study' || /^\/app\/meetings\/[^/]+\/study$/.test(path) },
   ]
 
   const bottomNavItems: NavItem[] = [

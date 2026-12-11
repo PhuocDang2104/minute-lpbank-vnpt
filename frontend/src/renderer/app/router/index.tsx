@@ -1,4 +1,5 @@
 import { createHashRouter } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
 import AppShell from '../layout/AppShell'
 import Dashboard from '../routes/Dashboard'
 import Calendar from '../routes/Calendar'
@@ -24,6 +25,10 @@ import Login from '../routes/Login'
 import Register from '../routes/Register'
 import { RequireAuth } from '../../context/AuthContext'
 
+const StudyHome = lazy(() => import('../routes/Meetings/StudyHome'))
+const StudyLesson = lazy(() => import('../routes/Meetings/StudyLesson'))
+const loadingLesson = <div className="spinner" role="status" aria-label="Loading" />
+
 const router = createHashRouter([
   // Public routes
   { path: '/', element: <Landing /> },
@@ -45,6 +50,8 @@ const router = createHashRouter([
       { index: true, element: <Dashboard /> },
       { path: 'home', element: <Dashboard /> },
       { path: 'dashboard', element: <Dashboard /> },
+      { path: 'study', element: <Suspense fallback={loadingLesson}><StudyHome /></Suspense> },
+      { path: 'meetings/:meetingId/study', element: <Suspense fallback={loadingLesson}><StudyLesson /></Suspense> },
       { path: 'calendar', element: <Calendar /> },
       {
         path: 'meetings',

@@ -18,6 +18,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { projectsApi } from '../../../lib/api/projects'
+import { studyPath } from '../../../lib/api/youtubeStudy'
 import { meetingsApi } from '../../../lib/api/meetings'
 import { knowledgeApi, type KnowledgeDocument } from '../../../lib/api/knowledge'
 import { Modal } from '../../../components/ui/Modal'
@@ -374,6 +375,7 @@ const ProjectDetail = () => {
           <p>{project.description || lt('Chưa có mô tả. Bạn có thể cập nhật thêm.', 'No description yet. You can update it.')}</p>
         </div>
         <div className="project-detail__actions">
+          <Link className="btn btn--secondary" to={studyPath('', project.id)}>{lt('Học từ YouTube', 'Learn from YouTube')}</Link>
           <button className="btn btn--secondary" onClick={() => setShowUploadModal(true)}>
             <Upload size={16} />
             {lt('Tải tài liệu', 'Upload document')}
