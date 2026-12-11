@@ -24,6 +24,7 @@ export interface Lesson {
 export interface Segment { index: number; start: number; end: number; text: string }
 export interface Turn { id: string; role: 'assistant' | 'user'; content: string; citations: { index: number; seconds: number | null; kind?: string }[] }
 export interface Playlist {
+  prepared?: boolean
   kind: 'playlist'
   playlist_id: string
   title: string
@@ -70,6 +71,7 @@ type Localize = (vi: string, en: string) => string
 export function studyError(error: unknown, lt: Localize) {
   const code = error instanceof ApiError ? (error.data as { detail?: string })?.detail : error
   switch (code) {
+    case 'course_not_found': return lt('Chưa tìm thấy playlist. Hãy thêm tên kênh hoặc dán link khóa học.', 'No playlist found. Include the channel name or paste a playlist link.')
     case 'playback_failed': return lt('Trình phát chưa mở được bản ghi. Chọn Tải lại để lấy lại quyền phát.', 'The recording could not play. Reload to refresh playback access.')
     case 'openai_unconfigured': case 'openai_unavailable': case 'translation_unavailable':
       return lt('OpenAI chưa xử lý được đoạn này. Vui lòng thử lại.', 'OpenAI could not process this passage. Please try again.')

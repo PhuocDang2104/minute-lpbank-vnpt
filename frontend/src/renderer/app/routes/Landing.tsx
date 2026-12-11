@@ -136,7 +136,7 @@ export const Landing: React.FC = () => {
                 const url = String(new FormData(event.currentTarget).get('video') || '').trim();
                 if (url) navigate(studyPath(url) + '&open=1');
               }}>
-                <input name="video" required aria-label={lt('Liên kết YouTube', 'YouTube link')} placeholder={lt('Dán link video YouTube…', 'Paste a YouTube link…')} />
+                <input name="video" required aria-label={lt('Link YouTube hoặc tên khóa học', 'YouTube link or course request')} placeholder={lt('Dán link hoặc nhập tên khóa học…', 'Paste a link or describe a course…')} />
                 <button type="submit" className="btn btn-primary">{lt('Học video này', 'Study this video')}</button>
               </form>
               <Link to="/app/meetings" className="btn btn-primary btn-lg hero-cta hero-cta--primary hero-login">

@@ -62,8 +62,8 @@ export default function StudyHome() {
       <p>{lt('Mang bài giảng vào dự án của bạn. Đọc transcript theo mốc thời gian và hỏi trợ giảng ngay khi học.', 'Bring a lecture into your workspace. Follow its transcript and ask questions as you learn.')}</p>
     </header>
     <form className="study-import" onSubmit={e => { e.preventDefault(); void open(url) }}>
-      <label className="study-field"><span>{lt('Video hoặc playlist YouTube', 'YouTube video or playlist')}</span>
-        <span className="study-input"><Link2 size={18}/><input required value={url} onChange={e => setUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" autoComplete="off"/></span>
+      <label className="study-field"><span>{lt('Link YouTube hoặc tên khóa muốn học', 'YouTube link or course request')}</span>
+        <span className="study-input"><Link2 size={18}/><input required value={url} onChange={e => setUrl(e.target.value)} placeholder={lt('Tôi muốn học 3Blue1Brown series Neural Networks', 'I want to study the 3Blue1Brown neural networks series')} autoComplete="off"/></span>
       </label>
       <label className="study-field"><span>{lt('Lưu vào', 'Save to')}</span>
         <span className="study-input"><Folder size={17}/><select value={project} onChange={e => setProject(e.target.value)}>
@@ -77,6 +77,7 @@ export default function StudyHome() {
     {error != null && <p className="study-error" role="alert">{studyError(error, lt)}</p>}
     {playlist ? <section className="study-outline" aria-busy={busy}>
       <header><div><ListVideo size={20}/><h2>{playlist.title}</h2></div></header>
+      {playlist.prepared && <p className="study-status">{lt('Đã thêm vào không gian học', 'Added to your workspace')} · {playlist.videos.length} {lt('bài trên trang này. Chọn một bài để bắt đầu.', 'lessons on this page. Select a lesson to start.')}</p>}
       {!playlist.videos.length && <p>{lt('Playlist này chưa có video công khai trên trang này.', 'There are no public videos on this page.')}</p>}
       {playlist.videos.map((v, i) => <button type="button" key={v.video_id + i} className="study-lesson-row" disabled={busy}
         onClick={() => void open('https://www.youtube.com/watch?v=' + v.video_id + '&list=' + playlist.playlist_id)}>

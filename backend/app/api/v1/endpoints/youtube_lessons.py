@@ -14,7 +14,7 @@ from app.core.security import get_current_user_id
 from app.db.session import get_db
 from app.schemas.meeting import MeetingCreate
 from app.services import lesson_chat, meeting_service, transcript_service, youtube_service
-from app.services import study_media, study_translation
+from app.services import study_media, study_translation, course_agent
 from app.workers.youtube_worker import wake
 
 router = APIRouter()
@@ -58,6 +58,19 @@ def _lesson(db, meeting_id, user):
 
 @router.post("")
 def import_link(payload: ImportRequest, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    request = payload.url.strip()
+    if " " in request and "://" not in request and len(request) <= 400:
+        try:
+            playlist = course_agent.resolve(request)
+            course = youtube_service.playlist_page(playlist, payload.page)
+        except youtube_service.MediaError as exc:
+            raise HTTPException(422, exc.code) from exc
+        for item in course["videos"]:
+            opened = import_link(ImportRequest(url=youtube_service.watch_url(item["video_id"]) + "&list=" + playlist,
+                                               project_id=payload.project_id), user, db)
+            item["meeting_id"] = opened["meeting_id"]
+        course["prepared"] = True
+        return course
     try:
         video, playlist = youtube_service.parse_link(payload.url)
     except ValueError:
