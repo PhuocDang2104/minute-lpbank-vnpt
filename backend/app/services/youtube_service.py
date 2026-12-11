@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -197,8 +198,15 @@ def audio_batches(video, resume_seconds, language, media_path=None):
         folder = Path(directory)
         source = media_path
         if source is None:
-            _yt_dlp(["--no-playlist", "-f", "bestaudio/best", "--max-filesize", "512M",
-                     "--match-filter", "!is_live", "-o", str(folder / "source.%(ext)s")], watch_url(video), 420)
+            for attempt in range(2):
+                try:
+                    _yt_dlp(["--no-playlist", "-f", "bestaudio/best", "--max-filesize", "512M",
+                             "--match-filter", "!is_live", "-o", str(folder / "source.%(ext)s")], watch_url(video), 420)
+                    break
+                except (MediaError, subprocess.TimeoutExpired):
+                    if attempt:
+                        raise
+                    time.sleep(3)
             source = next((p for p in folder.glob("source.*") if p.suffix not in (".part", ".ytdl")), None)
         if not source:
             raise MediaError("audio_unavailable")
