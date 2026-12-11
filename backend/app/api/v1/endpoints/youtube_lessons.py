@@ -65,10 +65,20 @@ def import_link(payload: ImportRequest, user: str = Depends(get_current_user_id)
             course = youtube_service.playlist_page(playlist, payload.page)
         except youtube_service.MediaError as exc:
             raise HTTPException(422, exc.code) from exc
-        for item in course["videos"]:
-            opened = import_link(ImportRequest(url=youtube_service.watch_url(item["video_id"]) + "&list=" + playlist,
-                                               project_id=payload.project_id), user, db)
-            item["meeting_id"] = opened["meeting_id"]
+        batch = course
+        total = 0
+        while True:
+            for item in batch["videos"]:
+                opened = _import_video(db, user, payload.project_id, item["video_id"], playlist)
+                item["meeting_id"] = opened["meeting_id"]
+            total += len(batch["videos"])
+            if payload.page != 1 or not batch["has_more"]:
+                break
+            try:
+                batch = youtube_service.playlist_page(playlist, batch["page"] + 1)
+            except youtube_service.MediaError as exc:
+                raise HTTPException(422, exc.code) from exc
+        course["prepared_count"] = total
         course["prepared"] = True
         return course
     try:
@@ -80,7 +90,11 @@ def import_link(payload: ImportRequest, user: str = Depends(get_current_user_id)
             return youtube_service.playlist_page(playlist, payload.page)
         except youtube_service.MediaError as exc:
             raise HTTPException(422, exc.code)
-    project = str(payload.project_id) if payload.project_id else None
+    return _import_video(db, user, payload.project_id, video, playlist)
+
+
+def _import_video(db, user, project_id, video, playlist):
+    project = str(project_id) if project_id else None
     if project and not db.execute(text("""
         SELECT 1 FROM project p WHERE p.id=:id AND (
           p.owner_id=:user OR EXISTS (SELECT 1 FROM project_member WHERE project_id=p.id AND user_id=:user)

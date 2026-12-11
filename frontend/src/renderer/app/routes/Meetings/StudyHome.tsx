@@ -77,7 +77,7 @@ export default function StudyHome() {
     {error != null && <p className="study-error" role="alert">{studyError(error, lt)}</p>}
     {playlist ? <section className="study-outline" aria-busy={busy}>
       <header><div><ListVideo size={20}/><h2>{playlist.title}</h2></div></header>
-      {playlist.prepared && <p className="study-status">{lt('Đã thêm vào không gian học', 'Added to your workspace')} · {playlist.videos.length} {lt('bài trên trang này. Chọn một bài để bắt đầu.', 'lessons on this page. Select a lesson to start.')}</p>}
+      {playlist.prepared && <p className="study-status">{lt('Đã thêm vào không gian học', 'Added to your workspace')} · {playlist.prepared_count ?? playlist.videos.length} {lt('bài. Chọn một bài để bắt đầu.', 'lessons. Select a lesson to start.')}</p>}
       {!playlist.videos.length && <p>{lt('Playlist này chưa có video công khai trên trang này.', 'There are no public videos on this page.')}</p>}
       {playlist.videos.map((v, i) => <button type="button" key={v.video_id + i} className="study-lesson-row" disabled={busy}
         onClick={() => void open('https://www.youtube.com/watch?v=' + v.video_id + '&list=' + playlist.playlist_id)}>

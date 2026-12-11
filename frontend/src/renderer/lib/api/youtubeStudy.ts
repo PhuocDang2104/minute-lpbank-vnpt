@@ -25,6 +25,7 @@ export interface Segment { index: number; start: number; end: number; text: stri
 export interface Turn { id: string; role: 'assistant' | 'user'; content: string; citations: { index: number; seconds: number | null; kind?: string }[] }
 export interface Playlist {
   prepared?: boolean
+  prepared_count?: number
   kind: 'playlist'
   playlist_id: string
   title: string

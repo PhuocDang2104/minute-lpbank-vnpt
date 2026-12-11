@@ -146,7 +146,30 @@ def paragraphs(cues):
     return result
 
 
+PUBLISHER_CAPTIONS = {
+    "aircAruvnKk": "2017/neural-networks", "IHZwWFHWa-w": "2017/gradient-descent",
+    "Ilg3gGewQ5U": "2017/backpropagation", "tIeHLnjs5U8": "2017/backpropagation-calculus",
+    "LPZh9BOjkQs": "2024/mini-llm", "wjZofJX0v4M": "2024/gpt",
+    "eMlx5fFNoYc": "2024/attention", "9-Jl0dxWQs8": "2024/mlp",
+}
+
+
 def captions(video):
+    folder = PUBLISHER_CAPTIONS.get(video)
+    if folder:
+        base = "https://raw.githubusercontent.com/3b1b/captions/main/" + folder
+        try:
+            with TimedSession() as session:
+                url = session.get(base + "/video_url.txt")
+                url.raise_for_status()
+                if parse_link(url.text.strip())[0] == video:
+                    response = session.get(base + "/english/sentence_timings.json")
+                    response.raise_for_status()
+                    cues = [Cue(float(s), float(e), t) for t, s, e in response.json() if t.strip()]
+                    if cues:
+                        return cues, "en", "captions"
+        except (requests.RequestException, TypeError, ValueError):
+            pass
     try:
         with TimedSession() as session:
             tracks = sorted(YouTubeTranscriptApi(http_client=session).list(video),
