@@ -70,6 +70,7 @@ type Localize = (vi: string, en: string) => string
 export function studyError(error: unknown, lt: Localize) {
   const code = error instanceof ApiError ? (error.data as { detail?: string })?.detail : error
   switch (code) {
+    case 'playback_failed': return lt('Trình phát chưa mở được bản ghi. Chọn Tải lại để lấy lại quyền phát.', 'The recording could not play. Reload to refresh playback access.')
     case 'openai_unconfigured': case 'openai_unavailable': case 'translation_unavailable':
       return lt('OpenAI chưa xử lý được đoạn này. Vui lòng thử lại.', 'OpenAI could not process this passage. Please try again.')
     case 'recording_too_large': return lt('Chọn tệp tối đa 512 MiB.', 'Choose a file up to 512 MiB.')

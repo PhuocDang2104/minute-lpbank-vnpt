@@ -45,6 +45,8 @@ def test_cloud_lesson(video, seconds, visual):
             url = API.rstrip("/") + "/study/youtube" + lesson + "/recording?" + state["playback_query"]
             with requests.get(url, headers={"Range": "bytes=0-31"}, timeout=10) as media:
                 assert media.status_code == 206 and b"ftyp" in media.content and len(media.content) == 32
+            with requests.get(url.split("&sig=")[0] + "&sig=" + "0" * 64, timeout=10) as denied:
+                assert denied.status_code == 403
         question = "Mô tả khung hình đang xem." if visual else "Giảng viên đang giải thích gì ở đoạn này?"
         payload = {"seconds": seconds, "question": question, "language": "vi", "request_id": str(uuid4())}
         messages = request("POST", lesson + "/chat", json=payload)["messages"]

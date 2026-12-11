@@ -37,7 +37,8 @@ def _save(db, job, cues, language, source, seconds, *, ready=False):
 
 def _process(db, job):
     video = job["video_id"]
-    meta = youtube.metadata(video)
+    # A supplied master remains playable and transcribable when the publisher is offline.
+    meta = {} if job.get("media_id") else youtube.metadata(video)
     if meta:
         db.execute(text("""
             UPDATE youtube_lesson SET author=:author, duration_seconds=:duration, embeddable=:embeddable

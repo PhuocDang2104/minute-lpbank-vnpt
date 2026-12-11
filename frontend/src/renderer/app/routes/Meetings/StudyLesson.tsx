@@ -61,7 +61,11 @@ function LessonView({ id }: { id: string }) {
       try {
         const value = await studyApi.get(id)
         if (!active) return
-        setLesson(old => old?.playback_query && value.playback_query ? { ...value, playback_query: old.playback_query } : value)
+        setLesson(old => {
+          const expiry = Number(new URLSearchParams(old?.playback_query || '').get('expires'))
+          return old?.playback_query && value.playback_query && expiry > Date.now() / 1000 + 60
+            ? { ...value, playback_query: old.playback_query } : value
+        })
         while (cursor + 1 < value.segment_count) {
           const batch = await studyApi.transcript(id, cursor)
           if (!active) return
@@ -198,7 +202,8 @@ function LessonView({ id }: { id: string }) {
             {!!segments.length && <small>{source} · {segments.length} {lt('đoạn', 'passages')}{target !== 'original' && !translated(focusIndex) && !translationError && lt(' · Đang dịch…', ' · Translating…')}</small>}
             {translationError != null && <small role="alert">{studyError(translationError, lt)} <button onClick={retryTranslation}>{lt('Dịch lại', 'Retry translation')}</button></small>}
           </div>
-          <div className="study-scroll" ref={scroll} tabIndex={0} aria-label="Transcript" onScroll={e => {
+          <div className="study-scroll" ref={scroll} tabIndex={0} aria-label="Transcript"
+            onWheel={() => { if (current) setFollow(false) }} onTouchMove={() => { if (current) setFollow(false) }} onScroll={e => {
             const box = e.currentTarget.getBoundingClientRect()
             const row = document.elementFromPoint(box.left + 20, box.top + 8)?.closest<HTMLElement>('[data-cue]')
             if (row) setReading(Number(row.dataset.cue))
