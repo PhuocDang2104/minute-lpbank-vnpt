@@ -13,6 +13,8 @@ def resolve(prompt):
     if ("3blue1brown" in folded or "3b1b" in folded) and any(k in folded for k in ("neural", "nơ-ron", "nơ ron", "mạng thần kinh")):
         return "PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi"
     if "stanford" in folded and ("cs231n" in folded or "computer vision" in folded):
+        if "2017" in folded:
+            return "PL3FW7Lu3i5JvHM8ljYj-zLfQRF3EO8sYv"
         return "PLoROMvodv4rOmsNzYBMe0gJY2XS8AQg16"
     try:
         with yt.TimedSession() as session:

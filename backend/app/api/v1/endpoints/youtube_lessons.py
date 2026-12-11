@@ -1,5 +1,6 @@
 import hmac
 import time
+import requests
 from datetime import date
 from typing import Literal
 from uuid import UUID, uuid4
@@ -14,7 +15,7 @@ from app.core.security import get_current_user_id
 from app.db.session import get_db
 from app.schemas.meeting import MeetingCreate
 from app.services import lesson_chat, meeting_service, transcript_service, youtube_service
-from app.services import study_media, study_translation, course_agent
+from app.services import study_media, study_translation, course_agent, study_planner
 from app.workers.youtube_worker import wake
 
 router = APIRouter()
@@ -36,6 +37,15 @@ class Question(BaseModel):
 
 class TranslationWindow(BaseModel):
     start: int = Field(ge=0, le=1000000)
+    language: Literal["vi", "en"] = "vi"
+
+
+class PlanRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=5000)
+    request_id: UUID
+    previous_id: UUID | None = None
+    project_id: UUID | None = None
+    playlist_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{2,100}$")
     language: Literal["vi", "en"] = "vi"
 
 
@@ -93,8 +103,7 @@ def import_link(payload: ImportRequest, user: str = Depends(get_current_user_id)
     return _import_video(db, user, payload.project_id, video, playlist)
 
 
-def _import_video(db, user, project_id, video, playlist):
-    project = str(project_id) if project_id else None
+def _check_project(db, user, project):
     if project and not db.execute(text("""
         SELECT 1 FROM project p WHERE p.id=:id AND (
           p.owner_id=:user OR EXISTS (SELECT 1 FROM project_member WHERE project_id=p.id AND user_id=:user)
@@ -102,6 +111,11 @@ def _import_video(db, user, project_id, video, playlist):
         )
     """), {"id": project, "user": user}).scalar():
         raise HTTPException(403, "project_access")
+
+
+def _import_video(db, user, project_id, video, playlist):
+    project = str(project_id) if project_id else None
+    _check_project(db, user, project)
     # Reopening the same video in a folder returns the existing session, including after a retried POST.
     db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),
                {"key": f"lesson-import:{user}:{project}:{video}"})
@@ -124,6 +138,32 @@ def _import_video(db, user, project_id, video, playlist):
     db.commit()
     wake.set()
     return {"kind": "lesson", "meeting_id": meeting.id}
+
+
+@router.post("/planner")
+def plan(payload: PlanRequest, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    _check_project(db, user, payload.project_id)
+    try:
+        return study_planner.create(db, user, payload, _import_video)
+    except study_media.MediaError as exc:
+        raise HTTPException(503, exc.code) from exc
+
+
+@router.get("/planner")
+def plan_history(project_id: UUID | None = None, playlist_id: str | None = None, user: str = Depends(get_current_user_id),
+                 db: Session = Depends(get_db)):
+    _check_project(db, user, project_id)
+    return study_planner.history(db, user, project_id, playlist_id)
+
+
+@router.get("/{meeting_id}/word-timings")
+def word_timings(meeting_id: UUID, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    lesson = _lesson(db, meeting_id, user)
+    db.commit()
+    try:
+        return youtube_service.publisher_words(lesson["video_id"])
+    except (ValueError, TypeError, requests.RequestException):
+        return []
 
 
 @router.get("/{meeting_id}")

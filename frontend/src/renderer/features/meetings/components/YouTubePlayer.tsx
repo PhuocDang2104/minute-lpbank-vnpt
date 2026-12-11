@@ -74,8 +74,8 @@ export const YouTubePlayer = forwardRef<LessonPlayback, Props>(function YouTubeP
               pending.current = null
             }
             timer = window.setInterval(() => {
-              if (player.current) onTime(Math.floor(player.current.getCurrentTime() || 0))
-            }, 1000)
+              if (player.current) onTime(player.current.getCurrentTime() || 0)
+            }, 160)
           },
           onError() { if (active) onError() },
         },

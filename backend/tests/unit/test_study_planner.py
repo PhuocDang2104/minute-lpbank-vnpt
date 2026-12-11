@@ -1,0 +1,19 @@
+from app.services import course_agent
+from app.services.study_planner import explicit_playlist, clips_for
+
+
+def test_prompt_picks_exact_stanford_edition_and_markdown_url():
+    pid = "PL3FW7Lu3i5JvHM8ljYj-zLfQRF3EO8sYv"
+    assert course_agent.resolve("Stanford CS231n Spring 2017") == pid
+    assert explicit_playlist(f"Soạn giáo án từ [playlist](https://www.youtube.com/playlist?list={pid}).") == pid
+
+
+def test_verified_clips_fit_budget_and_use_source_boundaries():
+    cues = [(i*12+.2, i*12+11.8, f"passage {i}") for i in range(80)]
+    clips = clips_for(cues, 10)
+    assert len(clips) == 6
+    for c in clips:
+        assert c["start"] in {r[0] for r in cues} and c["end"] in {r[1] for r in cues}
+        assert 0 < c["end"] - c["start"] < 600
+    assert clips_for([], 60) == []
+    assert clips_for([(5, 2000, "long passage")], 5) == []

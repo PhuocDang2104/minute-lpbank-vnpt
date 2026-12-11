@@ -35,7 +35,21 @@ export interface Playlist {
 }
 
 const root = '/study/youtube'
+export interface PlannedSession {
+  video_id: string; title: string; objective: string; exercise: string; check: string
+  start: number | null; end: number | null; watch_minutes: number; practice_minutes: number
+}
+export interface PlanTurn {
+  request_id: string; prompt: string
+  result: { title: string; playlist_id: string; schedule: { weeks: number; per_week: number; minutes: number };
+    evidence_count: number; lesson_count: number; sessions: PlannedSession[] }
+}
+export type TimedWord = [string, number, number]
 export const studyApi = {
+  words: (id: string) => api.get<TimedWord[]>(root + '/' + id + '/word-timings'),
+  plans: (project?: string, playlist?: string) => api.get<PlanTurn[]>(root + '/planner', { project_id: project, playlist_id: playlist }),
+  plan: (prompt: string, language: string, requestId: string, project?: string, playlist?: string, previous?: string) =>
+    api.post<PlanTurn>(root + '/planner', { prompt, language, request_id: requestId, project_id: project, playlist_id: playlist, previous_id: previous }),
   open: (url: string, project?: string | null, page = 1) =>
     api.post<Playlist | { kind: 'lesson'; meeting_id: string }>(root, { url, project_id: project || null, page }),
   get: (id: string) => api.get<Lesson>(root + '/' + id),
@@ -72,6 +86,9 @@ type Localize = (vi: string, en: string) => string
 export function studyError(error: unknown, lt: Localize) {
   const code = error instanceof ApiError ? (error.data as { detail?: string })?.detail : error
   switch (code) {
+    case 'plan_course_required': return lt('Nhập tên khóa và kênh, hoặc dán link playlist.', 'Include a course and channel name, or paste a playlist URL.')
+    case 'plan_schedule': return lt('Chọn tối đa 60 buổi, mỗi buổi từ 5 đến 240 phút.', 'Choose up to 60 sessions of 5–240 minutes each.')
+    case 'plan_unavailable': return lt('Chưa tạo đủ các buổi. Hãy gửi lại yêu cầu.', 'The plan was incomplete. Please retry.')
     case 'course_not_found': return lt('Chưa tìm thấy playlist. Hãy thêm tên kênh hoặc dán link khóa học.', 'No playlist found. Include the channel name or paste a playlist link.')
     case 'playback_failed': return lt('Trình phát chưa mở được bản ghi. Chọn Tải lại để lấy lại quyền phát.', 'The recording could not play. Reload to refresh playback access.')
     case 'openai_unconfigured': case 'openai_unavailable': case 'translation_unavailable':

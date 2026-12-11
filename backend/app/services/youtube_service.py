@@ -2,6 +2,7 @@
 import asyncio
 import html
 import json
+from functools import lru_cache
 import math
 import os
 import re
@@ -153,6 +154,19 @@ PUBLISHER_CAPTIONS = {
     "LPZh9BOjkQs": "2024/mini-llm", "wjZofJX0v4M": "2024/gpt",
     "eMlx5fFNoYc": "2024/attention", "9-Jl0dxWQs8": "2024/mlp",
 }
+
+
+@lru_cache(maxsize=24)
+def publisher_words(video):
+    folder = PUBLISHER_CAPTIONS.get(video)
+    if not folder:
+        return []
+    base = "https://raw.githubusercontent.com/3b1b/captions/main/" + folder
+    with TimedSession() as session:
+        response = session.get(base + "/english/word_timings.json")
+        response.raise_for_status()
+        return [[w.strip(), s, e] for w, s, e in response.json()
+                if isinstance(w, str) and w.strip() and 0 <= s <= e]
 
 
 def captions(video):

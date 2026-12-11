@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, Folder, Link2, ListVideo, Loader2, Play } from 'lucide-react'
 import { useLocaleText } from '../../../i18n/useLocaleText'
 import { projectsApi } from '../../../lib/api/projects'
-import { clockTime, lessonPath, stanfordPlaylist, studyApi, studyError, type Playlist } from '../../../lib/api/youtubeStudy'
+import { clockTime, lessonPath, stanfordPlaylist, studyApi, studyError, studyPath, type Playlist } from '../../../lib/api/youtubeStudy'
 import type { Project } from '../../../shared/dto/project'
 import '../../../styles/study.css'
 
@@ -14,6 +14,7 @@ export default function StudyHome() {
   const initialUrl = params.get('url') || ''
   const initialProject = params.get('project') || ''
   const openOnArrival = params.get('open') === '1'
+  const at = Number(params.get('at'))
   const [url, setUrl] = useState(initialUrl)
   const [project, setProject] = useState(initialProject)
   const [projects, setProjects] = useState<Project[]>([])
@@ -45,7 +46,7 @@ export default function StudyHome() {
     try {
       const result = await studyApi.open(link.trim(), folder, page)
       if (request !== generation.current) return
-      if (result.kind === 'lesson') navigate(lessonPath(result.meeting_id))
+      if (result.kind === 'lesson') navigate(lessonPath(result.meeting_id) + (link === initialUrl && at > 0 && Number.isFinite(at) ? '?at='+at : ''))
       else { setPlaylist(result); setUrl(link) }
     } catch (e) {
       if (request === generation.current) setError(e)
@@ -60,6 +61,7 @@ export default function StudyHome() {
       <BookOpen aria-hidden="true" size={29}/>
       <h1>{lt('Học từ YouTube', 'Learn from YouTube')}</h1>
       <p>{lt('Mang bài giảng vào dự án của bạn. Đọc transcript theo mốc thời gian và hỏi trợ giảng ngay khi học.', 'Bring a lecture into your workspace. Follow its transcript and ask questions as you learn.')}</p>
+      <Link className="study-back" to={studyPath(playlist ? 'https://www.youtube.com/playlist?list='+playlist.playlist_id : '', project) + ((playlist || project) ? '&' : '?') + 'mode=planner'}><BookOpen size={16}/>{lt('Soạn giáo án với Minute AI','Plan a course with Minute AI')}</Link>
     </header>
     <form className="study-import" onSubmit={e => { e.preventDefault(); void open(url) }}>
       <label className="study-field"><span>{lt('Link YouTube hoặc tên khóa muốn học', 'YouTube link or course request')}</span>

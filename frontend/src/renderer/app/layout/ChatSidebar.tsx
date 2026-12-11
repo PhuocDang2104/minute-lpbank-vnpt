@@ -6,6 +6,8 @@ import { knowledgeApi, type KnowledgeDocument } from '../../lib/api/knowledge';
 import { useTranslation } from '../../contexts/LanguageContext';
 import { useChatContext, type ChatScope, type MeetingPhase } from '../../contexts/ChatContext';
 import type { Citation } from '../../shared/dto/ai';
+import { CoursePlanner } from '../../features/meetings/components/CoursePlanner';
+import { useLocaleText } from '../../i18n/useLocaleText';
 
 type ChatCitation = {
   title: string;
@@ -138,6 +140,12 @@ const ChatSidebar = () => {
   const { t } = useTranslation();
   const { override } = useChatContext();
   const location = useLocation();
+  const { lt } = useLocaleText();
+  const [mode, setMode] = useState<'chat' | 'planner'>('chat');
+  const query = new URLSearchParams(location.search);
+  const studyProject = location.pathname === '/app/study' ? query.get('project') || undefined : undefined;
+  let studyPlaylist: string | undefined;
+  try { studyPlaylist = new URL(query.get('url') || '').searchParams.get('list') || undefined } catch { /* no playlist selected */ }
 
   const routeContext = useMemo(() => deriveRouteContext(location.pathname), [location.pathname]);
 
@@ -245,6 +253,9 @@ const ChatSidebar = () => {
     return window.innerWidth >= 1200;
   });
   const [inputValue, setInputValue] = useState('');
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('mode') === 'planner') { setMode('planner'); setIsOpen(true) }
+  }, [location.key, location.search]);
   const [messagesByContext, setMessagesByContext] = useState<Record<string, ChatMessage[]>>({});
   const [pendingByContext, setPendingByContext] = useState<Record<string, boolean>>({});
   const [errorByContext, setErrorByContext] = useState<Record<string, string | null>>({});
@@ -428,7 +439,7 @@ const ChatSidebar = () => {
             </div>
           </div>
           <div className="ai-sidebar__header-actions">
-            {!isEmpty && (
+            {!isEmpty && mode === 'chat' && (
               <button className="ai-sidebar__icon-btn" onClick={handleClear} title={t('ai.sidebar.clear')}>
                 <RefreshCw size={16} />
               </button>
@@ -439,6 +450,9 @@ const ChatSidebar = () => {
           </div>
         </div>
 
+        <div className="planner-modes"><button aria-pressed={mode==='chat'} onClick={() => setMode('chat')}>{lt('Hỏi đáp','Chat')}</button>
+          <button aria-pressed={mode==='planner'} onClick={() => setMode('planner')}>{lt('Soạn giáo án','Course planner')}</button></div>
+        {mode === 'planner' ? <CoursePlanner key={String(context.projectId || studyProject)+':'+String(studyPlaylist)} project={context.projectId || studyProject} playlist={studyPlaylist}/> : <>
         <div className="ai-sidebar__messages">
           {isEmpty ? (
             <div className="ai-sidebar__empty">
@@ -547,6 +561,7 @@ const ChatSidebar = () => {
             </button>
           </div>
         </div>
+        </>}
       </aside>
 
       <button

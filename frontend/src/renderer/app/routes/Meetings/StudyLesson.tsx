@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowUp, BookOpen, Captions, ChevronRight, Clock, ExternalLink, ListVideo, Loader2, MessageSquare, Play, Search } from 'lucide-react'
 import { MarkdownRenderer } from '../../../components/MarkdownRenderer'
 import { YouTubePlayer, type LessonPlayback } from '../../../features/meetings/components/YouTubePlayer'
 import { useStudyTranslation } from '../../../features/meetings/components/useStudyTranslation'
 import { usePlayerFrame } from '../../../features/meetings/components/usePlayerFrame'
+import { CoursePlanner } from '../../../features/meetings/components/CoursePlanner'
+import { Karaoke, playbackClock } from '../../../features/meetings/components/Karaoke'
+import type { TimedWord } from '../../../lib/api/youtubeStudy'
 import { useLocaleText } from '../../../i18n/useLocaleText'
 import { clockTime, studyApi, studyError, studyPath, type Lesson, type Segment, type Turn } from '../../../lib/api/youtubeStudy'
 import '../../../styles/study.css'
@@ -15,7 +18,9 @@ function LessonView({ id }: { id: string }) {
   const [segments, setSegments] = useState<Segment[]>([])
   const [loadError, setLoadError] = useState<unknown>(null)
   const [reload, setReload] = useState(0)
-  const [tab, setTab] = useState<'transcript' | 'chat'>('transcript')
+  const [tab, setTab] = useState<'transcript' | 'chat' | 'planner'>('transcript')
+  const [search] = useSearchParams()
+  const initialAt = Math.max(0, Number(search.get('at')) || 0)
   const [filter, setFilter] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
   const [draft, setDraft] = useState('')
@@ -23,7 +28,17 @@ function LessonView({ id }: { id: string }) {
   const [chatError, setChatError] = useState<unknown>(null)
   const [retrying, setRetrying] = useState(false)
   const [blocked, setBlocked] = useState(false)
-  const [playhead, setPlayhead] = useState(-1)
+  const [clock] = useState(playbackClock)
+  const [playhead, renderPlayhead] = useState(-1)
+  const [wordTimes, setWordTimes] = useState<TimedWord[]>([])
+  const [karaoke, setKaraoke] = useState(true)
+  const cueBounds = useRef({ start: -1, end: -1 })
+  const setPlayhead = useCallback((value: number) => {
+    const old = clock.read()
+    clock.update(value)
+    const { start, end } = cueBounds.current
+    if (Math.floor(old)!==Math.floor(value) || value < start || value >= end || old < start || old >= end) renderPlayhead(value)
+  }, [clock])
   const [target, setTarget] = useState<string>(language)
   const [follow, setFollow] = useState(true)
   const [reading, setReading] = useState(0)
@@ -34,6 +49,7 @@ function LessonView({ id }: { id: string }) {
   const capture = usePlayerFrame()
   const scroll = useRef<HTMLDivElement>(null)
   const current = segments.find(s => playhead >= s.start && playhead < s.end)
+  cueBounds.current = current || { start: -1, end: -1 }
   const focusIndex = follow && current ? current.index : reading
   const { translated, error: translationError, retry: retryTranslation } = useStudyTranslation(id, target, focusIndex, segments.length)
   const player = useRef<LessonPlayback>(null)
@@ -41,6 +57,17 @@ function LessonView({ id }: { id: string }) {
   const composer = useRef<HTMLInputElement>(null)
   const lastRequest = useRef<{ question: string; id: string; seconds: number | null; frame?: string } | null>(null)
   const onPlayerError = useCallback(() => { setBlocked(true); setPlayhead(-1) }, [])
+  const video = lesson?.video_id
+  useEffect(() => {
+    if (!video || !initialAt) return
+    setPlayhead(initialAt)
+    player.current?.seek(initialAt)
+  }, [video,initialAt,setPlayhead])
+  useEffect(() => {
+    let active = true
+    studyApi.words(id).then(words => {if(active) setWordTimes(words)}).catch(() => {})
+    return () => { active=false }
+  }, [id])
 
   useEffect(() => {
     if (!follow || filter || tab !== 'transcript' || !scroll.current || current === undefined) return
@@ -141,6 +168,13 @@ function LessonView({ id }: { id: string }) {
   const loadNotice = loadError != null && <div className="study-error" role="alert">{studyError(loadError, lt)} <button onClick={() => setReload(n => n + 1)}>{lt('Tải lại', 'Reload')}</button></div>
   if (!lesson) return <div className="study-page"><Link className="study-back" to="/app/study"><ArrowLeft size={16}/>{lt('Học tập', 'Learning')}</Link>{loadNotice || <p className="study-status" role="status"><Loader2 className="study-spin" size={18}/>{lt('Đang mở bài học…', 'Opening lesson…')}</p>}</div>
   const external = !lesson.playback_query && (lesson.embeddable === false || blocked)
+  const activeLine = (cue: Segment, showTiming = false) => {
+    const line = translated(cue.index) || cue.text
+    return current?.index === cue.index && karaoke && !external
+      ? <Karaoke cue={cue} line={line} words={wordTimes} clock={clock} showTiming={showTiming}
+          sourceLabel={lt('Mốc từ của tác giả','Publisher word timings')} estimatedLabel={lt('Nhịp từ ước lượng theo đoạn','Estimated word timing')}/>
+      : line
+  }
   const url = 'https://www.youtube.com/watch?v=' + lesson.video_id
   const processing = lesson.status === 'processing' || lesson.status === 'queued'
   const visible = segments.filter(s => !filter || (s.text + ' ' + (translated(s.index) || '')).toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()))
@@ -169,13 +203,13 @@ function LessonView({ id }: { id: string }) {
       <section className="study-watch" aria-label={lt('Video bài giảng', 'Lecture video')}>
         <div className="study-screen" ref={capture.screen}>
           {lesson.playback_query ? <video ref={native} controls playsInline preload="metadata" className="study-native"
-            src={studyApi.playback(id, lesson.playback_query)} onLoadedMetadata={() => setPlayhead(native.current?.currentTime ?? 0)}
+            src={studyApi.playback(id, lesson.playback_query)} onLoadedMetadata={() => { if(native.current && initialAt) native.current.currentTime=Math.min(initialAt,native.current.duration); setPlayhead(native.current?.currentTime ?? 0) }}
             onTimeUpdate={e => setPlayhead(e.currentTarget.currentTime)} onError={() => setLoadError('playback_failed')}/> : external ? <a className="study-poster" href={url} target="_blank" rel="noreferrer">
             <img src={'https://i.ytimg.com/vi/' + lesson.video_id + '/hqdefault.jpg'} alt=""/>
             <span><span className="study-play"><Play size={25} fill="currentColor"/></span>{lt('Xem trên YouTube', 'Watch on YouTube')} <ExternalLink size={15}/></span>
           </a> : <YouTubePlayer ref={player} video={lesson.video_id} onError={onPlayerError} onTime={setPlayhead}/>}
         </div>
-        {current && <div className="study-subtitle"><small>{clockTime(current.start)}</small><span>{translated(current.index) || current.text}</span></div>}
+        {current && <div className="study-subtitle"><small>{clockTime(current.start)}</small>{activeLine(current,true)}</div>}
         <div className="study-watch-note">{external
           ? <p>{lesson.embeddable === false ? lt('Kênh phát bài giảng này trên YouTube. Chọn một mốc trong transcript để mở đúng đoạn.', 'The channel plays this lecture on YouTube. Select a transcript time to open that passage.') : lt('Bạn có thể xem video trên YouTube và tiếp tục học tại đây.', 'Watch on YouTube and continue studying here.')}</p>
           : <a href={url} target="_blank" rel="noreferrer">YouTube <ExternalLink size={14}/></a>}
@@ -189,16 +223,18 @@ function LessonView({ id }: { id: string }) {
         <div className="study-tabs">
           <button type="button" aria-pressed={tab === 'transcript'} onClick={() => setTab('transcript')}><Captions size={18}/>Transcript</button>
           <button type="button" aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}><MessageSquare size={17}/>{lt('Hỏi đáp', 'Ask the tutor')}</button>
+          <button type="button" aria-pressed={tab === 'planner'} onClick={() => setTab('planner')}><BookOpen size={17}/>{lt('Soạn giáo án','Course planner')}</button>
         </div>
         {processing && <div className="study-status" role="status"><Loader2 size={16} className="study-spin"/>{lesson.source === 'whisper' || lesson.source === 'openai_asr'
           ? source + ' · ' + lt('Đã xử lý ', 'Processed ') + clockTime(lesson.processed_seconds)
           : lt('Đang lấy transcript…', 'Preparing transcript…')}</div>}
         {lesson.status === 'failed' && <div className="study-error" role="alert">{studyError(lesson.error_code, lt)} <button disabled={retrying} onClick={retry}>{lt('Thử lại', 'Retry')}</button></div>}
-        {tab === 'transcript' ? <>
+        {tab === 'planner' ? <CoursePlanner project={lesson.project_id || undefined} playlist={lesson.playlist_id || undefined}/> : tab === 'transcript' ? <>
           <div className="study-transcript-tools"><label className="study-input"><Search size={16}/><input aria-label={lt('Tìm trong transcript', 'Search transcript')} placeholder={lt('Tìm trong transcript', 'Search transcript')} value={filter} onChange={e => setFilter(e.target.value)}/></label>
             <div className="study-language"><select aria-label={lt('Ngôn ngữ transcript', 'Transcript language')} value={target} onChange={e => setTarget(e.target.value as typeof target)}>
               <option value="vi">Tiếng Việt</option><option value="en">English</option><option value="original">{lt('Nguyên văn', 'Original')}</option>
-            </select><label><input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)}/>{lt('Theo video', 'Follow video')}</label></div>
+            </select><label><input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)}/>{lt('Theo video', 'Follow video')}</label>
+            {!external && <label><input type="checkbox" checked={karaoke} onChange={e => setKaraoke(e.target.checked)}/>Karaoke</label>}</div>
             {!!segments.length && <small>{source} · {segments.length} {lt('đoạn', 'passages')}{target !== 'original' && !translated(focusIndex) && !translationError && lt(' · Đang dịch…', ' · Translating…')}</small>}
             {translationError != null && <small role="alert">{studyError(translationError, lt)} <button onClick={retryTranslation}>{lt('Dịch lại', 'Retry translation')}</button></small>}
           </div>
@@ -208,7 +244,7 @@ function LessonView({ id }: { id: string }) {
             const row = document.elementFromPoint(box.left + 20, box.top + 8)?.closest<HTMLElement>('[data-cue]')
             if (row) setReading(Number(row.dataset.cue))
           }}>
-            {visible.map(s => <div key={s.index} data-cue={s.index} className={'study-cue' + (current?.index === s.index ? ' is-current' : '')}>{timestamp(s.start)}<div><p>{translated(s.index) || s.text}</p>
+            {visible.map(s => <div key={s.index} data-cue={s.index} className={'study-cue' + (current?.index === s.index ? ' is-current' : '')}>{timestamp(s.start)}<div><p>{activeLine(s)}</p>
               {translated(s.index) && translated(s.index) !== s.text && <details><summary>{lt('Nguyên văn', 'Original')}</summary>{s.text}</details>}
               {external && <button className="study-select-cue" onClick={() => { setPlayhead(s.start); setTab('chat') }}>{lt('Hỏi đoạn này', 'Ask about this passage')}</button>}</div></div>)}
             {filter && !visible.length && <p className="study-muted">{lt('Không tìm thấy đoạn phù hợp.', 'No matching passages.')}</p>}
