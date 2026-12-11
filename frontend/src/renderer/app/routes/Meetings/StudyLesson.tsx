@@ -61,9 +61,8 @@ function LessonView({ id }: { id: string }) {
   const video = lesson?.video_id
   useEffect(() => {
     if (!video || !initialAt) return
-    setPlayhead(initialAt)
     player.current?.seek(initialAt)
-  }, [video,initialAt,setPlayhead])
+  }, [video,initialAt])
   useEffect(() => {
     let active = true
     studyApi.words(id).then(words => {if(active) setWordTimes(words)}).catch(() => {})
@@ -131,7 +130,10 @@ function LessonView({ id }: { id: string }) {
     try {
       let image = snapshot?.url || capture.frame()
       const visual = /\b(slides?|figures?|charts?|diagrams?|graphs?|screens?)\b|ảnh|biểu đồ|sơ đồ|(?<!mô )(?<!đội )hình/iu.test(question)
-      if (!image && !lesson?.playback_query && visual) {
+      const currentTime = clock.read()
+      const waitingForSpeech = !!lesson && ['processing','queued'].includes(lesson.status) && currentTime > lesson.processed_seconds + 1
+      if (!snapshot && !external && currentTime < 0) throw 'player_not_ready'
+      if (!image && !lesson?.playback_query && (visual || (waitingForSpeech && !external))) {
         if (capture.supported && lesson?.embeddable !== false && !blocked) image = await capture.start()
         if (!image) throw 'frame_required'
       }

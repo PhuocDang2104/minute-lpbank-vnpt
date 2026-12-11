@@ -94,6 +94,7 @@ type Localize = (vi: string, en: string) => string
 export function studyError(error: unknown, lt: Localize) {
   const code = error instanceof ApiError ? (error.data as { detail?: string })?.detail : error
   switch (code) {
+    case 'player_not_ready': return lt('Trình phát đang mở video. Khi thấy hình, hãy gửi lại câu hỏi.', 'The video is loading. Send your question when the picture appears.')
     case 'plan_changed': return lt('Giáo án đã được cập nhật. Hãy xem bản mới trước khi gửi lại yêu cầu.', 'The plan has changed. Review the latest version before retrying.')
     case 'frame_required': return lt('Để đọc slide, hãy chia sẻ chính tab Minute hoặc đính kèm ảnh rồi gửi lại.', 'To read this slide, share this Minute tab or attach an image and send again.')
     case 'frame_unclear': return lt('Chữ trong khung hình chưa đủ rõ. Dừng video ở slide hoặc đính kèm ảnh rõ hơn.', 'The frame is unclear. Pause on the slide or attach a clearer image.')

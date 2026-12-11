@@ -4,6 +4,7 @@ interface Player {
   destroy(): void
   seekTo(seconds: number, allowSeekAhead: boolean): void
   playVideo(): void
+  getPlayerState(): number
   getCurrentTime(): number
 }
 interface Options {
@@ -74,7 +75,8 @@ export const YouTubePlayer = forwardRef<LessonPlayback, Props>(function YouTubeP
               pending.current = null
             }
             timer = window.setInterval(() => {
-              if (player.current) onTime(player.current.getCurrentTime() || 0)
+              const activePlayer = player.current
+              if (activePlayer && [0, 1, 2].includes(activePlayer.getPlayerState())) onTime(activePlayer.getCurrentTime())
             }, 160)
           },
           onError() { if (active) onError() },
