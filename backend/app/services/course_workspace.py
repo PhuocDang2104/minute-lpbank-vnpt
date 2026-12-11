@@ -10,7 +10,7 @@ def binding(db, project):
     return db.execute(text("SELECT playlist_id FROM study_course_folder WHERE project_id=:p"), {"p": project}).scalar() if project else None
 
 
-def folder(db, user, playlist, title, project=None, *, roadmap_id=None):
+def folder(db, user, playlist, title, project=None, *, roadmap_id=None, persist=True):
     bound = binding(db, project)
     if bound:
         if bound != playlist:
@@ -18,6 +18,8 @@ def folder(db, user, playlist, title, project=None, *, roadmap_id=None):
         return str(project)
     identity = f"roadmap:{roadmap_id}" if roadmap_id else playlist
     folder_id = str(uuid5(NAMESPACE_URL, f"minute:course-folder:{user}:{project or 'root'}:{identity}"))
+    if not persist:
+        return folder_id
     p = {"id": folder_id, "user": user, "title": title, "playlist": playlist, "origin": project}
     db.execute(text("""INSERT INTO project(id,name,owner_id,status,created_at,updated_at)
         VALUES (:id,:title,:user,'active',now(),now()) ON CONFLICT(id) DO NOTHING"""), p)

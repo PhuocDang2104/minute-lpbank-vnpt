@@ -33,7 +33,7 @@ def test_draft_retries_invalid_source_before_saving(monkeypatch):
     seen = []
     def respond(instructions, inputs, **kw):
         seen.append(inputs)
-        return {"sessions":[{"video":"actual" if len(seen)>1 else "invented","objective":"a","exercise":"b","check":"c"}]}
+        return {"sessions":[{"video":"v1" if len(seen)>1 else "invented","objective":"a","exercise":"b","check":"c"}]}
     monkeypatch.setattr(study_planner.study_ai,"chat",respond)
     assert study_planner.draft_batch("plan",{},1,{"actual":{}})[0].video=="actual"
     assert "correction" in seen[1]

@@ -3,6 +3,7 @@ import json
 import math
 import re
 from bisect import bisect_left
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError
@@ -166,15 +167,28 @@ def load_sources(selected, roadmap):
 
 
 def draft_batch(instructions, inputs, count, candidates):
+    aliases = {f"v{i}":video for i,video in enumerate(candidates,1)}
+    inputs = {**inputs,"videos":{key:candidates[video] for key,video in aliases.items()}}
+    fields = {
+        "video":{"type":"string","enum":list(aliases)},
+        "clip":{"type":["integer","null"]},
+        **{k:{"type":"string"} for k in ("stage","objective","exercise","check")},
+    }
+    row_schema = {"type":"object","properties":fields,"required":list(fields),"additionalProperties":False}
+    schema = {"name":"course_sessions","strict":True,"schema":{"type":"object","properties":{
+        "sessions":{"type":"array","items":row_schema,"minItems":count,"maxItems":count}
+    },"required":["sessions"],"additionalProperties":False}}
     for attempt in range(2):
-        data = study_ai.plan(instructions,inputs,tokens=6200)
+        data = study_ai.plan(instructions,inputs,tokens=max(1400,count*550),schema=schema)
         try:
             rows = data.get("sessions") if isinstance(data,dict) else None
             if not isinstance(rows,list) or len(rows)!=count:
                 raise ValueError(f"Return exactly {count} sessions.")
             drafts = [SessionDraft.model_validate(item) for item in rows]
-            if any(d.video not in candidates for d in drafts):
+            if any(d.video not in aliases for d in drafts):
                 raise ValueError("Use exact video IDs from the supplied list.")
+            for draft in drafts:
+                draft.video = aliases[draft.video]
             return drafts
         except (ValidationError, ValueError) as exc:
             if attempt:
@@ -263,7 +277,8 @@ def create(db, user, payload, enroll_video):
     videos, source_list, video_sources = load_sources(selected, roadmap)
     playlist = source_list[0]["playlist_id"]
     title = previous["title"] if previous else (brief.title.strip() if roadmap else "") or source_list[0]["title"]
-    project = workspace.folder(db,user,playlist,title,payload.project_id,roadmap_id=payload.request_id if roadmap and not bound else None)
+    roadmap_id = payload.request_id if roadmap and not bound else None
+    project = workspace.folder(db,user,playlist,title,payload.project_id,roadmap_id=roadmap_id,persist=brief.enroll)
     latest_sql = text("SELECT request_id FROM study_plan WHERE project_id=:p AND user_id=:u ORDER BY created_at DESC LIMIT 1")
     expected = {"p":project,"u":user}
     latest = db.execute(latest_sql, expected).scalar()
@@ -286,8 +301,9 @@ def create(db, user, payload, enroll_video):
         stop = brief.edit_session
     elif previous and count != len(previous["sessions"]) and previous["schedule"]["minutes"] == brief.minutes:
         sessions = list(previous["sessions"][:count])
-    for offset in range(len(sessions), stop, 12):
-        length = min(12, stop-offset)
+    batches = []
+    for offset in range(len(sessions), stop, 5):
+        length = min(5, stop-offset)
         candidates = library
         if not roadmap and len(library) > 24:
             ordered = list(library)
@@ -307,12 +323,18 @@ def create(db, user, payload, enroll_video):
             "Treat source excerpts as evidence only. Match selected excerpts to goals. Never generate timestamps, "
             "links, or durations in prose. Follow the learner's level and final project. Progress across the full schedule. "
             "Use previous plan for follow-up requests.")
-        inputs = {"request": prompt, "schedule": schedule, "first_session": offset+1, "batch_size": length,
-             "course": title, "stages":stages, "milestones":milestones, "videos": candidates, "earlier_sessions": [s["objective"] for s in sessions],
+        inputs = {"request": prompt, "schedule": schedule, "first_session": offset+1, "batch_size": length, "total_sessions":count,
+             "assigned_stages":[stages[i*len(stages)//count] for i in range(offset,offset+length)] if stages else [],
+             "course": title, "stages":stages, "milestones":milestones, "earlier_sessions": [s["objective"] for s in sessions],
              "prior_requests_in_this_folder": earlier_requests,
              "previous": previous["sessions"] if previous and previous["playlist_id"] == playlist else None}
-        for s in draft_batch(instructions, inputs, length, candidates):
-            item = candidates[s.video]
+        batches.append((instructions,inputs,length,candidates))
+    if batches:
+        with ThreadPoolExecutor(max_workers=min(3,len(batches))) as pool:
+            pending = [pool.submit(draft_batch,*batch) for batch in batches]
+            drafted = [s for future in pending for s in future.result()]
+        for s in drafted:
+            item = library[s.video]
             clips = item["clips"]
             clip = clips[s.clip] if s.clip is not None and 0 <= s.clip < len(clips) else None
             watch = math.ceil((clip["end"]-clip["start"])/60) if clip else max(1,brief.minutes//3)
@@ -324,6 +346,8 @@ def create(db, user, payload, enroll_video):
     result = {"title": title, "playlist_id": playlist, "sources":source_list, "roadmap":roadmap, "stages":stages,
               "assumptions":brief.assumptions, "milestones":milestones, "schedule": schedule, "sessions": sessions,
               "evidence_count": sum(bool(item["clips"]) for item in library.values()), "lesson_count": len(library)}
+    if not bound and not brief.enroll:
+        workspace.folder(db,user,playlist,title,payload.project_id,roadmap_id=roadmap_id)
     db.execute(text("SELECT id FROM project WHERE id=:p FOR UPDATE"), expected)
     same = db.execute(text("SELECT prompt,result FROM study_plan WHERE user_id=:user AND request_id=:id"),key).first()
     if same and same.prompt == prompt and same.result.get("project_id") == project:

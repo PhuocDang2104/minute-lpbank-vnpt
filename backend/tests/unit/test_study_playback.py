@@ -6,6 +6,16 @@ from fastapi import HTTPException
 from app.services import lesson_chat, study_media
 
 
+def test_tutor_composes_a_teaching_answer_but_honors_explicit_length():
+    assert lesson_chat.reply_style("Giải thích từng bước giúp mình")== "teaching"
+    assert lesson_chat.reply_style("Trả lời trong đúng một câu")== "requested"
+    assert lesson_chat.reply_style("Just the answer, please")== "requested"
+    assert lesson_chat.teaching_answer({"answer":"too short"}) is None
+    text = lesson_chat.teaching_answer({"key_idea":"Takeaway", "sections":[
+        {"heading":"Symbols","body":"The input is $x$."},{"heading":"Calculation","body":"$$x^2$$"}]})
+    assert text.startswith("**Takeaway**") and text.count("### ")==2 and "$$x^2$$" in text
+
+
 @pytest.mark.parametrize(("header", "expected"), [(None, (0, 99)), ("bytes=4-11", (4, 11)),
                         ("bytes=-5", (95, 99)), ("bytes=80-", (80, 99)), ("bytes=99-200", (99, 99))])
 def test_browser_ranges(header, expected):

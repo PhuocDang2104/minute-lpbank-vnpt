@@ -39,6 +39,28 @@ def _tokens(value):
     return set(re.findall(r"\w{2,}", value.casefold()))
 
 
+def reply_style(question):
+    brief = r"ngắn(?: gọn)?|súc tích|tóm (?:tắt|gọn)|(?:một|hai|ba|\d+) (?:câu|dòng|từ)\b|chỉ (?:cần )?(?:đáp án|kết quả)|brief(?:ly)?|concise|short answer|tl;?dr|(?:one|two|three|\d+) (?:sentences?|lines?|words?)\b|just the answer"
+    custom = r"\b(?:json|csv|flashcards?|pseudocode|quiz)\b|(?:chỉ|dạng|thành|lập) (?:bảng|mã|code)|(?:only|as a) (?:table|list|code)|code only"
+    return "requested" if re.search(brief+"|"+custom,question,re.I) else "teaching"
+
+
+def teaching_answer(result):
+    idea = result.get("key_idea")
+    sections = result.get("sections")
+    if not isinstance(idea,str) or not idea.strip() or not isinstance(sections,list) or len(sections)<2:
+        return None
+    paragraphs = ["**" + idea.strip().strip("*") + "**"]
+    for section in sections[:5]:
+        if not isinstance(section,dict):
+            return None
+        heading, body = section.get("heading"), section.get("body")
+        if not isinstance(heading,str) or not heading.strip() or not isinstance(body,str) or not body.strip():
+            return None
+        paragraphs.extend(["### " + " ".join(heading.strip("# ").splitlines()),body.strip()])
+    return "\n\n".join(paragraphs)
+
+
 def _evidence(chunks, question, previous, config, seconds=None):
     if seconds is not None and not re.search(r"toàn (?:bộ|bài)|cả (?:bài|buổi)|xuyên suốt|whole|entire|overall|throughout",
                                              question, re.IGNORECASE):
@@ -112,6 +134,7 @@ def answer(db, meeting_id, user_id, question, language, request_id=None, *, seco
     nearby = [c.chunk_index for c in evidence if seconds is not None and c.start_time <= seconds < c.end_time]
     prompt = {
         "question": question,
+        "reply_style": reply_style(question),
         "lesson_context": context or {},
         "previous_messages": [{"role": m["role"], "content": m["content"][:1600]} for m in previous],
         "playhead_seconds": seconds, "near_playhead": nearby, "has_current_frame": bool(frame),
@@ -147,12 +170,29 @@ def answer(db, meeting_id, user_id, question, language, request_id=None, *, seco
         "when it answers the question. Previous answers are conversation history, never evidence. If unsupported, set answerable to false. "
         "Do not invent timestamps, quotes or passage IDs."
     )
-    if study_ai.enabled():
-        result = study_ai.chat(instructions, prompt, frame=frame, tokens=2800)
-    else:
-        raw = call_llm_sync(json.dumps(prompt, ensure_ascii=False), system_prompt=instructions,
-                            temperature=0.15, max_tokens=2800, llm_config=config)
-        result = _parse_json_object_relaxed(raw or "") or {}
+    teaching = prompt["reply_style"] == "teaching"
+    instructions += (
+        " For THIS turn use teaching format, even when the learner requested brevity on a previous turn. "
+        "Return key_idea (one plain concise takeaway) and sections (2–4 objects, each with heading and body). "
+        "Each body is explanatory Markdown, with correct LaTeX, and contains substantive reasoning or an example. "
+        "The server renders these fields. Omit the duplicated answer field in this format."
+        if teaching else
+        " The CURRENT question requests a particular length or format. Follow it closely in the answer string; omit sections."
+    )
+    for attempt in range(2):
+        if study_ai.enabled():
+            result = study_ai.chat(instructions, prompt, frame=frame, tokens=2800)
+        else:
+            raw = call_llm_sync(json.dumps(prompt, ensure_ascii=False), system_prompt=instructions,
+                                temperature=0.15, max_tokens=2800, llm_config=config)
+            result = _parse_json_object_relaxed(raw or "") or {}
+        if not teaching or result.get("answerable") is not True:
+            break
+        result["answer"] = teaching_answer(result)
+        if result["answer"]:
+            break
+        if attempt == 0:
+            prompt["format_correction"] = "Return key_idea and at least two sections with nonempty heading and body strings."
     allowed = {c.chunk_index: c for c in evidence}
     cited = []
     segments = result.get("segments")

@@ -35,11 +35,11 @@ def _request(endpoint, **kwargs):
             time.sleep(2 ** attempt)
 
 
-def plan(instructions, data, *, tokens):
-    return chat(instructions,data,tokens=tokens,model=os.getenv("STUDY_PLANNER_MODEL", "gpt-5.4-mini"))
+def plan(instructions, data, *, tokens, schema=None):
+    return chat(instructions,data,tokens=tokens,model=os.getenv("STUDY_PLANNER_MODEL", "gpt-5.4-mini"),schema=schema)
 
 
-def chat(instructions, data, *, frame=None, tokens=1600, model=None):
+def chat(instructions, data, *, frame=None, tokens=1600, model=None, schema=None):
     content = [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]
     model = model or os.getenv("STUDY_CHAT_MODEL", "gpt-4o-mini")
     if frame:
@@ -51,7 +51,7 @@ def chat(instructions, data, *, frame=None, tokens=1600, model=None):
         "model": model,
         "messages": [{"role": "system", "content": instructions},
                      {"role": "user", "content": content}],
-        "response_format": {"type": "json_object"}, **generation,
+        "response_format": {"type":"json_schema","json_schema":schema} if schema else {"type":"json_object"}, **generation,
     })
     try:
         return json.loads(result["choices"][0]["message"]["content"])
