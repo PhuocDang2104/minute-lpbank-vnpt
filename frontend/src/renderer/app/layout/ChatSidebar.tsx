@@ -142,6 +142,7 @@ const ChatSidebar = () => {
   const location = useLocation();
   const { lt } = useLocaleText();
   const [mode, setMode] = useState<'chat' | 'planner'>('chat');
+  const [plannerSeed, setPlannerSeed] = useState<string>();
   const query = new URLSearchParams(location.search);
   const studyProject = location.pathname === '/app/study' ? query.get('project') || undefined : undefined;
   let studyPlaylist: string | undefined;
@@ -342,6 +343,9 @@ const ChatSidebar = () => {
   const handleSend = async (content: string) => {
     const trimmed = content.trim();
     if (!trimmed || isPending) return;
+    if (context.scope !== 'meeting' && /lộ trình|giáo án|kế hoạch học|tự học|muốn (?:tìm )?học|(?:học|ôn) .{0,35}(?:tại nhà|từ đầu|theo từng level)|learning path|study plan|plan (?:a|my) course|want to (?:learn|study)/iu.test(trimmed)) {
+      setInputValue('');setPlannerSeed(trimmed);setMode('planner');return;
+    }
 
     const now = new Date().toISOString();
     const activeKey = context.key;
@@ -452,7 +456,7 @@ const ChatSidebar = () => {
 
         <div className="planner-modes"><button aria-pressed={mode==='chat'} onClick={() => setMode('chat')}>{lt('Hỏi đáp','Chat')}</button>
           <button aria-pressed={mode==='planner'} onClick={() => setMode('planner')}>{lt('Soạn giáo án','Course planner')}</button></div>
-        {mode === 'planner' && context.scope==='meeting' ? <div className="planner-folder-link"><a href="#/app/study">{lt('Mở khóa học trong trang Học tập','Open courses in Learn from YouTube')}</a></div> : mode === 'planner' ? <CoursePlanner key={String(context.projectId || studyProject)+':'+String(studyPlaylist)} project={context.projectId || studyProject} playlist={studyPlaylist}/> : <>
+        {mode === 'planner' && context.scope==='meeting' ? <div className="planner-folder-link"><a href="#/app/study">{lt('Mở khóa học trong trang Học tập','Open courses in Learn from YouTube')}</a></div> : mode === 'planner' ? <CoursePlanner key={String(context.projectId || studyProject)+':'+String(studyPlaylist)} project={context.projectId || studyProject} playlist={studyPlaylist} seed={plannerSeed} onSeedConsumed={()=>setPlannerSeed(undefined)}/> : <>
         <div className="ai-sidebar__messages">
           {isEmpty ? (
             <div className="ai-sidebar__empty">

@@ -43,6 +43,7 @@ class TranslationWindow(BaseModel):
 
 class PlanRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=5000)
+    clarification_answer: str | None = Field(default=None, min_length=1, max_length=1500)
     request_id: UUID
     previous_id: UUID | None = None
     project_id: UUID | None = None
@@ -165,7 +166,7 @@ def courses(user: str = Depends(get_current_user_id), db: Session = Depends(get_
 @router.post("/sessions/{session_id}/open")
 def open_session(session_id: UUID, user: str = Depends(get_current_user_id), db: Session = Depends(get_db)):
     slot = course_workspace.session_context(db,user,session_id)
-    opened = _import_video(db,user,slot["project_id"],slot["video_id"],slot["playlist_id"])
+    opened = _import_video(db,user,slot["project_id"],slot["video_id"],slot["details"].get("source_playlist") or slot["playlist_id"])
     return {**opened,"session_id":session_id,"at":slot["details"].get("start")}
 
 
@@ -198,7 +199,8 @@ def word_timings(meeting_id: UUID, user: str = Depends(get_current_user_id), db:
 @router.get("/{meeting_id}")
 def get_lesson(meeting_id: UUID, user: str = Depends(get_current_user_id), db: Session = Depends(get_db), session_id: UUID | None = None):
     row = _lesson(db, meeting_id, user)
-    row["course_folder"] = bool(course_workspace.binding(db,row["project_id"]))
+    row["folder_playlist_id"] = course_workspace.binding(db,row["project_id"])
+    row["course_folder"] = bool(row["folder_playlist_id"])
     if session_id:
         row["planned_session"] = course_workspace.session_context(db,user,session_id,row)["details"]
     row["can_attach"] = str(row.pop("organizer_id")) == str(user) and not row["media_id"]

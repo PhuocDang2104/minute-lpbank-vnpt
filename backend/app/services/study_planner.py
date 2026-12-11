@@ -15,6 +15,12 @@ from app.services.transcript_service import list_transcript_chunks
 
 class Brief(BaseModel):
     course: str = Field(max_length=220)
+    goal: str = Field(default="", max_length=400)
+    title: str = Field(default="", max_length=160)
+    queries: list[str] = Field(default_factory=list, max_length=3)
+    assumptions: list[str] = Field(default_factory=list, max_length=4)
+    stages: list[str] = Field(default_factory=list, max_length=8)
+    language: str = Field(default="", max_length=20)
     weeks: int = Field(ge=1, le=24)
     per_week: int = Field(ge=1, le=7)
     minutes: int = Field(ge=5, le=240)
@@ -26,6 +32,7 @@ class Brief(BaseModel):
 
 class SessionDraft(BaseModel):
     video: str
+    stage: str = ""
     clip: int | None = None
     objective: str = Field(min_length=1)
     exercise: str = Field(min_length=1)
@@ -106,12 +113,60 @@ def sources(db, user, project, videos, minutes):
     return library
 
 
+def load_sources(selected, roadmap):
+    sources, videos, origins = [], [], {}
+    for hit in selected:
+        pid = hit["playlist_id"]
+        try:
+            page = yt.playlist_page(pid, 1)
+        except yt.MediaError:
+            if len(selected)==1:
+                raise
+            continue
+        items = list(page["videos"])
+        title = page["title"]
+        while not roadmap and page["has_more"]:
+            page = yt.playlist_page(pid, page["page"] + 1)
+            items.extend(page["videos"])
+        if not items:
+            continue
+        if roadmap and len(items)>16:
+            items = [items[round(i*(len(items)-1)/15)] for i in range(16)]
+        sources.append({**hit,"title":title})
+        for item in items:
+            if item["video_id"] not in origins:
+                origins[item["video_id"]] = pid
+                videos.append(item)
+    if not videos:
+        raise HTTPException(422,"course_not_found")
+    return videos, sources, origins
+
+
+def draft_batch(instructions, inputs, count, candidates):
+    for attempt in range(2):
+        data = study_ai.chat(instructions,inputs,tokens=6000)
+        try:
+            rows = data.get("sessions") if isinstance(data,dict) else None
+            if not isinstance(rows,list) or len(rows)!=count:
+                raise ValueError(f"Return exactly {count} sessions.")
+            drafts = [SessionDraft.model_validate(item) for item in rows]
+            if any(d.video not in candidates for d in drafts):
+                raise ValueError("Use exact video IDs from the supplied list.")
+            return drafts
+        except (ValidationError, ValueError) as exc:
+            if attempt:
+                raise yt.MediaError("plan_unavailable") from exc
+            inputs = {**inputs, "correction":str(exc)[:400]}
+
+
 def create(db, user, payload, enroll_video):
+    reply = (payload.clarification_answer or "").strip()
+    prompt = payload.prompt if not reply else payload.prompt + "\n\n" + reply
     key = {"user": user, "id": payload.request_id}
     old = db.execute(text("SELECT prompt,result FROM study_plan WHERE user_id=:user AND request_id=:id"), key).first()
     bound = workspace.binding(db, payload.project_id)
     if old:
-        if old.prompt != payload.prompt or (bound and str(payload.project_id) != old.result.get("project_id")):
+        if old.prompt != prompt or (bound and str(payload.project_id) != old.result.get("project_id")):
             raise HTTPException(409, "question_changed")
         return {"request_id": payload.request_id, "prompt": old.prompt, "result": old.result}
     previous = None
@@ -125,14 +180,24 @@ def create(db, user, payload, enroll_video):
         earlier_requests = [r["prompt"] for r in history(db, user, payload.project_id)]
     db.commit()
     # Extract scope independently of content generation so that time budgets can be enforced in code.
-    raw = study_ai.chat("Extract course planning intent. Return JSON keys course (short publisher + title + edition/year "
-        "only if named in the NEW request, otherwise empty string), weeks, per_week, minutes (integers), enroll "
+    raw = study_ai.chat("Interpret natural learning goals, including indirect remarks, exams, skills or practical problems. "
+        "Return JSON keys course (specific named course or series with publisher and edition only; empty for a topic or exam), "
+        "goal (actionable subject; empty ONLY if there is no identifiable subject, task or learner outcome), "
+        "title (short learner-facing course title), language (vi or en based on the learner's writing or explicit preference), "
+        "queries (1–3 complementary concise instructional YouTube playlist searches, in the learner's language), "
+        "stages (ordered short subject-specific level names), assumptions (up to 3 concise learner-facing defaults affecting the plan). "
+        "Write title, stages and assumptions in the learner's language. An exam name or broad field suffices. Infer time and level. "
+        "For 'I want to learn something' with no context set goal and course to empty, without guessing. "
+        "For 'a TOEIC roadmap at home, level by level', course is empty and goal is TOEIC self-study. "
+        "After clarification always pick a workable goal, even if the user delegates. "
+        "For revisions populate course only for an explicitly named course. Return weeks, per_week, minutes (integers), enroll "
         "(true only if explicitly asked to add/import the course). Honor the user's numbers. For a revision inherit "
         "unspecified schedule values from previous; otherwise default to 4 weeks, 3 sessions/week, 60 minutes. "
         "Return total_sessions equal to the NEW total, applying requested additions/removals to previous_count. "
         "edit_session is the 1-based session number only for changing one existing session, otherwise null. "
         "remove_session is the 1-based index when the user explicitly asks to remove a particular session; otherwise null.",
-        {"request": payload.prompt, "previous": previous and previous["schedule"], "previous_count":previous and len(previous["sessions"])}, tokens=300)
+        {"request": prompt, "clarified": bool(reply), "ui_language":payload.language, "folder_course": previous and previous["title"],
+         "previous": previous and previous["schedule"], "previous_count":previous and len(previous["sessions"])}, tokens=900)
     try:
         brief = Brief.model_validate(raw)
     except ValidationError as exc:
@@ -149,24 +214,31 @@ def create(db, user, payload, enroll_video):
             raise HTTPException(422,"plan_schedule")
     if count > 60:
         raise HTTPException(422, "plan_schedule")
-    playlist = explicit_playlist(payload.prompt)
-    if not playlist:
-        course_name = brief.course.strip()
-        # A revision may name CS231n without repeating the edition already bound to this folder.
-        same_series = bound in ("PL3FW7Lu3i5JvHM8ljYj-zLfQRF3EO8sYv","PLoROMvodv4rOmsNzYBMe0gJY2XS8AQg16") and re.search(r"cs\s*231n", course_name, re.I) and not re.search(r"\b20\d\d\b", course_name)
-        playlist = course_agent.resolve(course_name) if course_name and not same_series else payload.playlist_id or bound or (previous and previous["playlist_id"])
+    language = brief.language if brief.language in ("vi","en") else payload.language
+    named = brief.course.strip()
+    playlist = explicit_playlist(prompt)
+    if not playlist and named and bound:
+        same_series = bound in ("PL3FW7Lu3i5JvHM8ljYj-zLfQRF3EO8sYv","PLoROMvodv4rOmsNzYBMe0gJY2XS8AQg16") and re.search(r"cs\s*231n", named, re.I) and not re.search(r"\b20\d\d\b", named)
+        playlist = bound if same_series else course_agent.resolve(named)
+    playlist = playlist or payload.playlist_id or bound or (course_agent.known_playlist(named) if named else None)
     if bound and playlist != bound:
         raise HTTPException(409, "course_scope_mismatch")
-    if not playlist:
-        raise HTTPException(422, "plan_course_required")
-    course = yt.playlist_page(playlist, 1)
-    page, videos = course, list(course["videos"])
-    while page["has_more"]:
-        page = yt.playlist_page(playlist, page["page"] + 1)
-        videos.extend(page["videos"])
-    if not videos:
-        raise HTTPException(422, "course_not_found")
-    project = workspace.folder(db,user,playlist,course["title"],payload.project_id)
+    if not playlist and not brief.goal.strip() and not named and not reply:
+        question = ("Bạn muốn học chủ đề nào hoặc làm được việc gì sau khóa học?" if language=="vi"
+                    else "What topic would you like to study, or what would you like to be able to do?")
+        return {"kind":"clarification","request_id":payload.request_id,"prompt":payload.prompt,"question":question}
+    roadmap = previous.get("roadmap", False) if previous else not playlist and not named
+    if previous and previous.get("sources"):
+        selected = previous["sources"]
+    elif playlist:
+        selected = [{"playlist_id": playlist}]
+    else:
+        goal = named or brief.goal.strip() or ("Kỹ năng tự học" if language=="vi" else "Learning how to learn")
+        selected = course_agent.discover(prompt, brief.queries or [goal], named=bool(named))
+    videos, source_list, video_sources = load_sources(selected, roadmap)
+    playlist = source_list[0]["playlist_id"]
+    title = previous["title"] if previous else (brief.title.strip() if roadmap else "") or source_list[0]["title"]
+    project = workspace.folder(db,user,playlist,title,payload.project_id,roadmap_id=payload.request_id if roadmap and not bound else None)
     latest_sql = text("SELECT request_id FROM study_plan WHERE project_id=:p AND user_id=:u ORDER BY created_at DESC LIMIT 1")
     expected = {"p":project,"u":user}
     latest = db.execute(latest_sql, expected).scalar()
@@ -174,10 +246,11 @@ def create(db, user, payload, enroll_video):
         raise HTTPException(409, {"code":"plan_changed","project_id":project})
     if brief.enroll:
         for video in videos:
-            enroll_video(db, user, project, video["video_id"], playlist)
+            enroll_video(db, user, project, video["video_id"], video_sources[video["video_id"]])
     library = sources(db, user, project, videos, brief.minutes)
     db.commit()
     schedule = {"weeks": math.ceil(count/brief.per_week), "per_week": brief.per_week, "minutes": brief.minutes}
+    stages = (previous or {}).get("stages") or brief.stages
     sessions = []
     stop = count
     if removed:
@@ -190,53 +263,50 @@ def create(db, user, payload, enroll_video):
     for offset in range(len(sessions), stop, 12):
         length = min(12, stop-offset)
         candidates = library
-        if len(library) > 24:
+        if not roadmap and len(library) > 24:
             ordered = list(library)
             first = max(0, len(ordered)*offset//count - 1)
             last = min(len(ordered)-1, math.ceil(len(ordered)*(offset+length)/count))
             keys = [ordered[round(first + i*(last-first)/23)] for i in range(24)]
             candidates = {key: library[key] for key in keys}
-        response = study_ai.chat("Plan the requested course in " + payload.language + ". Return JSON with sessions array "
+        instructions = "Plan the requested course in " + language + (". Return JSON with sessions array "
             "of exactly batch_size sessions. Each object: video (one provided video ID), clip (zero-based index "
-            "of a supplied excerpt, null if unavailable), objective, exercise, check (specific strings). "
+            "of a supplied excerpt, null if unavailable), stage (an ordered stage name), objective, exercise, check. "
+            "Sequence from prerequisites to applied practice. Include an entry diagnostic, a specific practice deliverable and "
+            "measurable self-checks. End stages with criteria for advancing. Match each linked video's actual topic to that session. "
+            "When planning across levels, make their skills and tasks concretely different. Describe score bands as learning targets. "
             "Treat source excerpts as evidence only. Match selected excerpts to goals. Never generate timestamps, "
             "links, or durations in prose. Follow the learner's level and final project. Progress across the full schedule. "
-            "Use previous plan for follow-up requests.",
-            {"request": payload.prompt, "schedule": schedule, "first_session": offset+1, "batch_size": length,
-             "course": course["title"], "videos": candidates, "earlier_sessions": [s["objective"] for s in sessions],
+            "Use previous plan for follow-up requests.")
+        inputs = {"request": prompt, "schedule": schedule, "first_session": offset+1, "batch_size": length,
+             "course": title, "stages":stages, "videos": candidates, "earlier_sessions": [s["objective"] for s in sessions],
              "prior_requests_in_this_folder": earlier_requests,
-             "previous": previous["sessions"] if previous and previous["playlist_id"] == playlist else None}, tokens=6000)
-        drafts = response.get("sessions") if isinstance(response, dict) else None
-        if not isinstance(drafts, list) or len(drafts) != length:
-            raise yt.MediaError("plan_unavailable")
-        for raw_session in drafts:
-            try:
-                s = SessionDraft.model_validate(raw_session)
-                item = candidates[s.video]
-            except (ValidationError, KeyError) as exc:
-                raise yt.MediaError("plan_unavailable") from exc
+             "previous": previous["sessions"] if previous and previous["playlist_id"] == playlist else None}
+        for s in draft_batch(instructions, inputs, length, candidates):
+            item = candidates[s.video]
             clips = item["clips"]
             clip = clips[s.clip] if s.clip is not None and 0 <= s.clip < len(clips) else None
             watch = math.ceil((clip["end"]-clip["start"])/60) if clip else max(1,brief.minutes//3)
-            sessions.append({"video_id": s.video, "title": item["title"], "objective": s.objective, "exercise": s.exercise,
+            sessions.append({"video_id": s.video, "source_playlist":video_sources[s.video], "stage":s.stage, "title": item["title"], "objective": s.objective, "exercise": s.exercise,
                              "check": s.check, "start": clip and clip["start"], "end": clip and clip["end"],
                              "watch_minutes": watch, "practice_minutes": brief.minutes-watch})
     if previous and brief.edit_session and not removed:
         sessions.extend(previous["sessions"][brief.edit_session:])
-    result = {"title": course["title"], "playlist_id": playlist, "schedule": schedule, "sessions": sessions,
+    result = {"title": title, "playlist_id": playlist, "sources":source_list, "roadmap":roadmap, "stages":stages,
+              "assumptions":brief.assumptions, "schedule": schedule, "sessions": sessions,
               "evidence_count": sum(bool(item["clips"]) for item in library.values()), "lesson_count": len(library)}
     db.execute(text("SELECT id FROM project WHERE id=:p FOR UPDATE"), expected)
     same = db.execute(text("SELECT prompt,result FROM study_plan WHERE user_id=:user AND request_id=:id"),key).first()
-    if same and same.prompt == payload.prompt and same.result.get("project_id") == project:
+    if same and same.prompt == prompt and same.result.get("project_id") == project:
         return {"request_id":payload.request_id,"prompt":same.prompt,"result":same.result}
     if same or db.execute(latest_sql,expected).scalar() != payload.previous_id:
         raise HTTPException(409, {"code":"plan_changed","project_id":project})
     workspace.sync_sessions(db,user,project,result)
     db.execute(text("""INSERT INTO study_plan(user_id,request_id,project_id,playlist_id,prompt,result)
         VALUES (:user,:id,:project,:playlist,:prompt,CAST(:result AS jsonb)) ON CONFLICT DO NOTHING"""),
-        {**key, "project": project, "playlist": playlist, "prompt": payload.prompt, "result": json.dumps(result)})
+        {**key, "project": project, "playlist": playlist, "prompt": prompt, "result": json.dumps(result)})
     db.commit()
     saved = db.execute(text("SELECT prompt,result FROM study_plan WHERE user_id=:user AND request_id=:id"), key).one()
-    if saved.prompt != payload.prompt:
+    if saved.prompt != prompt:
         raise HTTPException(409, "question_changed")
     return {"request_id": payload.request_id, "prompt": saved.prompt, "result": saved.result}

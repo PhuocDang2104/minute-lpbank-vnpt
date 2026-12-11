@@ -32,4 +32,7 @@ def test_chat_follows_the_session_and_is_private_to_its_learner():
 def test_slide_question_needs_frame_but_model_question_can_use_transcript():
     assert needs_frame("Giải thích figure trong slide")
     assert needs_frame("Biểu đồ này nói gì?")
+    assert needs_frame("giải thích các công thức hiện tại")
+    assert needs_frame("What does this equation mean?")
+    assert needs_frame("Ký hiệu ở dòng này có nghĩa gì?")
     assert not needs_frame("Giải thích mô hình CNN")

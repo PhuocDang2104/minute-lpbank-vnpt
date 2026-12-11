@@ -18,3 +18,22 @@ def test_agent_schedules_all_pages_in_publisher_order(monkeypatch):
     result = api.import_link(api.ImportRequest(url=prompt), "learner", Mock())
     assert result["prepared_count"] == 2
     assert queued == ["1", "2"]
+
+
+def test_discovery_only_uses_ids_from_youtube(monkeypatch):
+    from app.services import course_agent
+    monkeypatch.setattr(course_agent, "search_playlists", lambda q: [{"playlist_id":q,"title":q,"channel":"school"}])
+    monkeypatch.setattr(course_agent.study_ai, "chat", lambda *args,**kw: {"playlist_ids":["made-up","reading","reading","listening"]})
+    found = course_agent.discover("TOEIC at home", ["reading","listening"])
+    assert [source["playlist_id"] for source in found] == ["reading","listening"]
+
+
+def test_draft_retries_invalid_source_before_saving(monkeypatch):
+    from app.services import study_planner
+    seen = []
+    def respond(instructions, inputs, **kw):
+        seen.append(inputs)
+        return {"sessions":[{"video":"actual" if len(seen)>1 else "invented","objective":"a","exercise":"b","check":"c"}]}
+    monkeypatch.setattr(study_planner.study_ai,"chat",respond)
+    assert study_planner.draft_batch("plan",{},1,{"actual":{}})[0].video=="actual"
+    assert "correction" in seen[1]

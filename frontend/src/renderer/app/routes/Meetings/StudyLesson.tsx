@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowUp, BookOpen, Captions, ChevronRight, Clock, ExternalLink, ListVideo, Loader2, MessageSquare, Play, Search } from 'lucide-react'
-import { MarkdownRenderer } from '../../../components/MarkdownRenderer'
 import { YouTubePlayer, type LessonPlayback } from '../../../features/meetings/components/YouTubePlayer'
 import { useStudyTranslation } from '../../../features/meetings/components/useStudyTranslation'
 import { usePlayerFrame } from '../../../features/meetings/components/usePlayerFrame'
@@ -11,6 +10,8 @@ import type { TimedWord } from '../../../lib/api/youtubeStudy'
 import { useLocaleText } from '../../../i18n/useLocaleText'
 import { clockTime, studyApi, studyError, studyPath, type Lesson, type Segment, type Turn } from '../../../lib/api/youtubeStudy'
 import '../../../styles/study.css'
+
+const TutorAnswer = lazy(() => import('../../../features/meetings/components/TutorAnswer').then(m=>({default:m.TutorAnswer})))
 
 function LessonView({ id }: { id: string }) {
   const { lt, language } = useLocaleText()
@@ -116,7 +117,12 @@ function LessonView({ id }: { id: string }) {
     return () => { active = false }
   }, [id,unit])
   useEffect(() => {
-    if (tab === 'chat' && chatLog.current) chatLog.current.scrollTop = chatLog.current.scrollHeight
+    const panel = chatLog.current
+    if (tab !== 'chat' || !panel) return
+    const last = panel.querySelector<HTMLElement>('.study-message.assistant:last-child')
+    if (!pending && last && last.offsetHeight > panel.clientHeight) {
+      panel.scrollTop += last.getBoundingClientRect().top - panel.getBoundingClientRect().top
+    } else panel.scrollTop = panel.scrollHeight
   }, [turns, pending, tab])
 
   async function retry() {
@@ -132,10 +138,8 @@ function LessonView({ id }: { id: string }) {
     setChatError(null)
     try {
       const image = snapshot?.url || capture.frame()
-      const visual = /\b(slides?|figures?|charts?|diagrams?|graphs?|screens?)\b|ảnh|biểu đồ|sơ đồ|(?<!mô )(?<!đội )hình/iu.test(question)
       const currentTime = clock.read()
       if (!snapshot && !external && currentTime < 0) throw 'player_not_ready'
-      if (!image && visual && currentTime < 0) throw 'frame_required'
       const at = snapshot ? snapshot.seconds : clock.read() >= 0 ? clock.read() : null
       if (lastRequest.current?.question !== question || lastRequest.current.seconds !== at || lastRequest.current.frame !== image)
         lastRequest.current = { question, id: crypto.randomUUID(), seconds: at, frame:image }
@@ -227,7 +231,7 @@ function LessonView({ id }: { id: string }) {
             <input type="file" accept="video/mp4" disabled={uploading} onChange={e => { void attach(e.target.files?.[0]); e.target.value = '' }}/></label>}
           {lesson.video_id === 'HOfdboHvshg' && lesson.playback_query && <p>© Blender Foundation · <a href="https://durian.blender.org/sharing/" target="_blank" rel="noreferrer">Sintel · CC BY 3.0</a></p>}
         </div>
-        {lesson.playlist_id && <Link className="study-course-nav" to={studyPath('https://www.youtube.com/playlist?list=' + lesson.playlist_id, lesson.project_id || '')}><ListVideo size={21}/><span>{lt('Danh sách bài trong khóa', 'Course lectures')}</span><ChevronRight size={17}/></Link>}
+        {lesson.playlist_id && <Link className="study-course-nav" to={lesson.project_id && lesson.folder_playlist_id && lesson.folder_playlist_id !== lesson.playlist_id ? folderPath(lesson.project_id) : studyPath('https://www.youtube.com/playlist?list=' + lesson.playlist_id, lesson.project_id || '')}><ListVideo size={21}/><span>{lt('Danh sách bài trong khóa', 'Course lectures')}</span><ChevronRight size={17}/></Link>}
       </section>
       <section className="study-panel" aria-label={lt('Công cụ học tập', 'Learning tools')}>
         <div className="study-tabs">
@@ -264,8 +268,8 @@ function LessonView({ id }: { id: string }) {
           <div ref={chatLog} className="study-discussion" role="log" aria-live="polite">
             {!turns.length && !pending && <div className="study-chat-start"><MessageSquare size={24}/><h2>{lt('Bạn muốn hiểu rõ phần nào?', 'What would you like to understand?')}</h2><p>{lt('Hỏi về lời giảng hoặc slide. Minute lấy khung hình tại mốc đang xem và dùng phần lời đã có ở gần đó.', 'Ask about the lecture or slide. Minute reads the frame at your current time alongside the available transcript.')}</p></div>}
             {turns.map(m => <div key={m.id} className={'study-message ' + m.role}><small>{m.role === 'user' ? lt('Bạn', 'You') : lt('Trợ giảng', 'Tutor')}</small>
-              <MarkdownRenderer content={m.content}/>
-              {!!m.citations.length && <div className="study-citations">{m.citations.map(c => <span key={c.index}>{c.seconds == null ? lt('Ảnh đính kèm', 'Attached image') : c.lesson_id && c.lesson_id !== id ? <Link to={'/app/meetings/'+c.lesson_id+'/study?at='+c.seconds}>{lt('Bài trước', 'Previous lecture')} · {clockTime(c.seconds)}</Link> : timestamp(c.seconds, c.kind === 'frame' ? '▣ ' + clockTime(c.seconds) : undefined)}</span>)}</div>}
+              {m.role === 'assistant' ? <Suspense fallback={<p>{m.content}</p>}><TutorAnswer content={m.content}/></Suspense> : <p>{m.content}</p>}
+              {!!m.citations.length && <div className="study-citations">{m.citations.map(c => <span key={c.index}>{c.seconds == null ? lt('Ảnh đính kèm', 'Attached image') : c.lesson_id && c.lesson_id !== id ? <Link to={'/app/meetings/'+c.lesson_id+'/study?at='+c.seconds}>{lt('Bài trước', 'Previous lecture')} · {clockTime(c.seconds)}</Link> : timestamp(c.seconds, c.kind === 'frame' ? lt('Khung hình','Frame') + ' · ' + clockTime(c.seconds) : undefined)}</span>)}</div>}
             </div>)}
             {pending && <><div className="study-message user"><small>{lt('Bạn', 'You')}</small><p>{pending}</p></div><p className="study-status"><Loader2 size={15} className="study-spin"/>{lt('Đang chuẩn bị ngữ cảnh của đoạn này…', 'Preparing context for this moment…')}</p></>}
             {chatError != null && <p className="study-error" role="alert">{studyError(chatError, lt)}</p>}
