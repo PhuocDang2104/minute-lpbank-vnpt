@@ -55,7 +55,7 @@ const Login = () => {
   const destination = typeof from === 'string' && from.startsWith('/app/') ? from : '/app/meetings';
   const { lt, language } = useLocaleText();
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState('stanford-eccf995b68@example.com');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
